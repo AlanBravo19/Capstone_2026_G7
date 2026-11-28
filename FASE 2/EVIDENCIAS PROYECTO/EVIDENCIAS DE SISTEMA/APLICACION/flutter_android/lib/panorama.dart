@@ -212,7 +212,7 @@ class _PanoramaZonalState extends State<PanoramaZonal> {
     IconData icon,
     Color color,
     String texto,
-    VoidCallback? tocar,
+    VoidCallback? tocar, {Color iconColor=Colors.white}
   ) => Marker(
     point: p,
     width: 40,
@@ -228,7 +228,7 @@ class _PanoramaZonalState extends State<PanoramaZonal> {
             shape: BoxShape.circle,
             border: Border.all(color: Colors.white, width: 2),
           ),
-          child: Icon(icon, color: Colors.white, size: 19),
+          child: Icon(icon, color: iconColor, size: 19),
         ),
       ),
     ),
@@ -299,8 +299,8 @@ class _PanoramaZonalState extends State<PanoramaZonal> {
       }
     }
     for(final a in notices){
-      marcas.add(marca(LatLng(a['lat'],a['lon']),Icons.warning_amber_rounded,
-        const Color(0xffa95611),roadLabels[a['tipo_vial']]!,()=>showRoadNotices(context,[a])));
+      marcas.add(marca(LatLng(a['lat'],a['lon']),roadIcon(a['tipo_vial']),
+        roadColor(a['aportes']??1),roadLabels[a['tipo_vial']]!,()=>showRoadNotices(context,[a]),iconColor:Colors.black87));
     }
     return Material(
       color: cardSurface,

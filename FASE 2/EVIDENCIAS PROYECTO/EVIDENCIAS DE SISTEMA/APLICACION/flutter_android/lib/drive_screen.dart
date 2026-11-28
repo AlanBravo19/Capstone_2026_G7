@@ -69,13 +69,19 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
     final observed=DateTime.now().toUtc();
     final sent=await showModalBottomSheet<bool>(context:context,showDragHandle:true,isScrollControlled:true,
       builder:(_)=>RoadReportSheet(session:session,at:at,observed:observed));
-    if(mounted && sent==true) ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content:Text('Aviso enviado a la central para revisión.')));
+    if(mounted && sent==true) {
+      roadFeed?.refresh();
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Tu aviso ya está en el mapa del sector.')));
+    }
   }
 
   Map<String,dynamic> get noticeFeatures => {
     'type':'FeatureCollection','features':[
-      for(final a in notices) feature(m.LatLng(a['lat'],a['lon']))
+      for(final a in notices) {
+        ...feature(m.LatLng(a['lat'],a['lon'])),
+        'properties':{'color':'#${roadColor(a['aportes']??1).toARGB32().toRadixString(16).substring(2)}',
+          'symbol':a['tipo_vial']=='encerrona'?'E!':'!'}
+      }
     ]
   };
   Future<void> paintNotices() async {
@@ -329,9 +335,9 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
       if(roadFeed!=null){
         await c.addGeoJsonSource('drive-notices',noticeFeatures);
         await c.addCircleLayer('drive-notices','drive-notices-mark',const m.CircleLayerProperties(
-          circleColor:'#fbb14b',circleRadius:10,circleStrokeColor:'#402714',circleStrokeWidth:2));
+          circleColor:['get','color'],circleRadius:10,circleStrokeColor:'#402714',circleStrokeWidth:2));
         await c.addSymbolLayer('drive-notices','drive-notices-label',const m.SymbolLayerProperties(
-          textField:'!', textColor:'#402714',textSize:14,textAllowOverlap:true,textIgnorePlacement:true));
+          textField:['get','symbol'], textColor:'#402714',textSize:14,textAllowOverlap:true,textIgnorePlacement:true));
       }
       await c.addGeoJsonSource('drive-end', feature(track.points.last));
       await c.addCircleLayer(

@@ -9,6 +9,19 @@ const roadLabels = {
   'encerrona': 'Posible encerrona',
   'peligro': 'Peligro en la vía',
 };
+Color roadColor(int count) => count >= 3
+    ? const Color(0xfff45258)
+    : count == 2
+    ? const Color(0xffff922c)
+    : const Color(0xffffd44f);
+IconData roadIcon(dynamic kind) =>
+    kind == 'encerrona' ? Icons.car_crash : Icons.warning_amber_rounded;
+String roadSource(Map r) {
+  final count = r['aportes'];
+  if (count == null) return 'Revisado por la central';
+  return count == 1 ? '1 persona lo reportó' : '$count personas lo reportaron';
+}
+
 typedef RoadCenter = ({double lat, double lon});
 
 /// Poll only while the map is in use. Expired notices are removed even offline.
@@ -30,7 +43,7 @@ class RoadFeed with WidgetsBindingObserver {
   ) {
     late RoadFeed feed;
     final timer = Timer.periodic(
-      const Duration(seconds: 20),
+      const Duration(seconds: 4),
       (_) => feed.refresh(),
     );
     feed = RoadFeed._(session, center, changed, timer);
@@ -58,7 +71,9 @@ class RoadFeed with WidgetsBindingObserver {
               true,
         )
         .toList();
-    final sig = valid.map((r) => r['id_aviso']).join(',');
+    final sig = valid
+        .map((r) => [r['id_aviso'], r['aportes'], r['vence_en']].join('/'))
+        .join(',');
     items = valid;
     if (sig != signature && !closed) {
       signature = sig;
@@ -80,7 +95,7 @@ class RoadFeed with WidgetsBindingObserver {
     busy = true;
     try {
       final rows = await session.api.request(
-        '/alertas-viales?lat=${at.lat.toStringAsFixed(2)}&lon=${at.lon.toStringAsFixed(2)}',
+        '/alertas-viales?comunidad=true&lat=${at.lat.toStringAsFixed(2)}&lon=${at.lon.toStringAsFixed(2)}',
       ) as List;
       if (!closed && generation == epoch && visible)
         publish(
@@ -113,16 +128,12 @@ class RoadReportSheet extends StatefulWidget {
 }
 
 class _RoadReportState extends State<RoadReportSheet> {
-  late Future<dynamic> organizations = widget.session.api.request(
-    '/organizaciones',
-  );
-  int? recipient;
   String? kind;
   bool sending = false;
   String error = '', key = '', signature = '';
-  Future<void> send(int org) async {
+  Future<void> send() async {
     if (kind == null || sending) return;
-    final identity = '$org/$kind';
+    final identity = kind!;
     if (signature != identity) {
       signature = identity;
       key = const Uuid().v4();
@@ -133,15 +144,11 @@ class _RoadReportState extends State<RoadReportSheet> {
     });
     try {
       await widget.session.api.request(
-        '/avisos-testigo',
+        '/alertas-viales',
         method: 'POST',
         headers: {'Idempotency-Key': key},
         body: {
-          'id_organizacion': org,
-          'perspectiva': 'testigo',
           'observado_en': widget.observed.toUtc().toIso8601String(),
-          'zona': 'Sector del trayecto',
-          'descripcion': 'Aviso rápido: ${roadLabels[kind]}.',
           'vial': {
             'tipo': kind,
             'lat': double.parse(widget.at.lat.toStringAsFixed(3)),
@@ -171,7 +178,7 @@ class _RoadReportState extends State<RoadReportSheet> {
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const Text(
-            'Si conduces, avisa cuando estés detenido. Se enviará el sector aproximado para revisión.',
+            'Si conduces, avisa cuando estés detenido. Con un vehículo verificado, tu aviso aparece en el mapa del sector.',
           ),
           Wrap(
             spacing: 8,
@@ -186,61 +193,11 @@ class _RoadReportState extends State<RoadReportSheet> {
                 ),
             ],
           ),
-          FutureBuilder<dynamic>(
-            future: organizations,
-            builder: (context, snap) {
-              if (snap.hasError)
-                return TextButton(
-                  onPressed: () => setState(
-                    () => organizations = widget.session.api.request(
-                      '/organizaciones',
-                    ),
-                  ),
-                  child: const Text('Reintentar carga de centrales'),
-                );
-              if (!snap.hasData) return const LinearProgressIndicator();
-              final list = snap.data as List;
-              if (list.isEmpty)
-                return const Text(
-                  'No hay una central disponible para recibir el aviso.',
-                );
-              final org = list.length == 1
-                  ? list.first['id_organizacion'] as int
-                  : recipient;
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (list.length == 1)
-                    Text('Central: ${list.first['nombre']}')
-                  else
-                    DropdownButtonFormField<int>(
-                      decoration: const InputDecoration(
-                        labelText: 'Central que recibirá el aviso',
-                      ),
-                      isExpanded: true,
-                      initialValue: recipient,
-                      items: [
-                        for (final o in list)
-                          DropdownMenuItem(
-                            value: o['id_organizacion'] as int,
-                            child: Text(o['nombre']),
-                          ),
-                      ],
-                      onChanged: sending
-                          ? null
-                          : (v) => setState(() => recipient = v),
-                    ),
-                  if (error.isNotEmpty) Text(error),
-                  FilledButton.icon(
-                    onPressed: kind == null || org == null || sending
-                        ? null
-                        : () => send(org),
-                    icon: const Icon(Icons.send_rounded),
-                    label: Text(sending ? 'Enviando…' : 'Enviar a revisión'),
-                  ),
-                ],
-              );
-            },
+          if (error.isNotEmpty) Text(error),
+          FilledButton.icon(
+            onPressed: kind == null || sending ? null : send,
+            icon: const Icon(Icons.add_location_alt_outlined),
+            label: Text(sending ? 'Publicando…' : 'Publicar en el mapa'),
           ),
         ],
       ),
@@ -258,10 +215,13 @@ void showRoadNotices(BuildContext context, List<Map<String, dynamic>> rows) {
         children: [
           for (final r in rows)
             ListTile(
-              leading: const Icon(Icons.warning_amber_rounded),
+              leading: CircleAvatar(
+                backgroundColor: roadColor(r['aportes'] ?? 1),
+                child: Icon(roadIcon(r['tipo_vial']), color: Colors.black87),
+              ),
               title: Text(roadLabels[r['tipo_vial']] ?? 'Aviso vial'),
               subtitle: Text(
-                'Sector aproximado · revisado por la central · hasta ${TimeOfDay.fromDateTime(DateTime.parse(r['vence_en']).toLocal()).format(ctx)}',
+                'Sector aproximado · ${roadSource(r)} · hasta ${TimeOfDay.fromDateTime(DateTime.parse(r['vence_en']).toLocal()).format(ctx)}',
               ),
             ),
         ],

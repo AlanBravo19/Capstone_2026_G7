@@ -9,6 +9,61 @@ import 'package:rutaalerta_movil/road_alert.dart';
 import 'package:rutaalerta_movil/session.dart';
 
 void main() {
+  test('Color e icono distinguen corroboración y categoría', () {
+    expect({roadColor(1), roadColor(2), roadColor(3)}.length, 3);
+    expect(roadColor(4), roadColor(3));
+    expect(roadIcon('encerrona'), isNot(roadIcon('peligro')));
+  });
+  testWidgets('El mismo marcador cambia al llegar otra corroboración', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+    final queries = <String?>[];
+    var count = 1;
+    final updates = <int>[];
+    final until = DateTime.now()
+        .toUtc()
+        .add(const Duration(minutes: 30))
+        .toIso8601String();
+    final session = Session(
+      RutaApi(
+        client: MockClient((r) async {
+          queries.add(r.url.queryParameters['comunidad']);
+          return http.Response(
+            jsonEncode([
+              {
+                'id_aviso': 'uno',
+                'tipo_vial': 'peligro',
+                'lat': -36.6,
+                'lon': -72.1,
+                'aportes': count,
+                'vence_en': until,
+              },
+            ]),
+            200,
+          );
+        }),
+      ),
+    );
+    final feed = RoadFeed(
+      session,
+      () => (lat: -36.6, lon: -72.1),
+      (rows) => updates.add(rows.single['aportes'] as int),
+    );
+    try {
+      await feed.refresh();
+      count = 2;
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(queries, [
+        'true',
+        'true',
+      ], reason: 'Consultas periódicas con el mapa visible');
+      expect(updates, [1, 2]);
+    } finally {
+      feed.dispose();
+    }
+  });
   testWidgets(
     'El aviso requiere una categoría y conserva su clave al reintentar',
     (tester) async {
@@ -16,11 +71,7 @@ void main() {
       final session = Session(
         RutaApi(
           client: MockClient((r) async {
-            if (r.url.path == '/organizaciones')
-              return http.Response(
-                '[{"id_organizacion":7,"nombre":"Central de ensayo"}]',
-                200,
-              );
+            expect(r.url.path, '/alertas-viales');
             sent.add(r);
             return sent.length == 1
                 ? http.Response('{"detail":"Intenta nuevamente"}', 503)
@@ -50,14 +101,14 @@ void main() {
       );
       await tester.tap(find.text('Avisar'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Enviar a revisión'));
+      await tester.tap(find.text('Publicar en el mapa'));
       await tester.pump();
       expect(sent, isEmpty);
       await tester.tap(find.text('Posible encerrona'));
       await tester.pump();
-      await tester.tap(find.text('Enviar a revisión'));
+      await tester.tap(find.text('Publicar en el mapa'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Enviar a revisión'));
+      await tester.tap(find.text('Publicar en el mapa'));
       await tester.pumpAndSettle();
       expect(sent.length, 2);
       expect(sent.first.headers['Idempotency-Key'], isNotEmpty);
