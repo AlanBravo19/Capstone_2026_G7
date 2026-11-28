@@ -6,6 +6,7 @@ import 'package:maplibre_gl/maplibre_gl.dart' as m;
 
 import 'route_progress.dart';
 import 'drive_zone.dart';
+import 'drive_notice_overlay.dart';
 import 'trip.dart';
 import 'session.dart';
 import 'road_alert.dart';
@@ -75,18 +76,31 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
     }
   }
 
-  Map<String,dynamic> get noticeFeatures => {
-    'type':'FeatureCollection','features':[
-      for(final a in notices) {
-        ...feature(m.LatLng(a['lat'],a['lon'])),
-        'properties':{'color':'#${roadColor(a['aportes']??1).toARGB32().toRadixString(16).substring(2)}',
-          'symbol':a['tipo_vial']=='encerrona'?'E!':'!'}
-      }
-    ]
-  };
-  Future<void> paintNotices() async {
-    if(!mounted || !ready || widget.replay || roadFeed==null)return;
-    try {await map?.setGeoJsonSource('drive-notices',noticeFeatures);} catch(_){/* Native view may be closing. */}
+  final cameraChanges = ValueNotifier<int>(0);
+  void cameraMoved(){
+    if(mounted && notices.isNotEmpty)cameraChanges.value++;
+  }
+  Future<void> chooseNotice() async {
+    final selected=await showRoadNotices(context,notices,selectOnMap:true);
+    if(!mounted || selected==null)return;
+    final current=notices.where((r)=>r['id_aviso']==selected['id_aviso']).firstOrNull;
+    final c=map;
+    if(current==null || !DateTime.parse(current['vence_en']).isAfter(DateTime.now())){
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Este aviso ya venció.')));
+      return;
+    }
+    if(c==null)return;
+    setState(()=>follow=false);
+    try{
+      await c.updateMyLocationTrackingMode(m.MyLocationTrackingMode.none);
+      if(!mounted || c!=map)return;
+      await c.animateCamera(m.CameraUpdate.newCameraPosition(m.CameraPosition(
+        target:m.LatLng((current['lat'] as num).toDouble(),(current['lon'] as num).toDouble()),
+        zoom:16,tilt:flat?0:55,bearing:heading)));
+      cameraMoved();
+    } catch(_){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No se pudo centrar el aviso. Vuelve a intentarlo.')));
+    }
   }
   Timer? ticker, expiry;
   DateTime? lastFix;
@@ -113,7 +127,7 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
         roadFeed=RoadFeed(session,()=>roadCenter,(rows){
           if(!mounted)return;
           setState(()=>notices=rows);
-          unawaited(paintNotices());
+
         });
       }
       WidgetsBinding.instance.addPostFrameCallback((_) => permission());
@@ -165,6 +179,7 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     roadFeed?.dispose();
+    cameraChanges.dispose();
     ticker?.cancel();
     expiry?.cancel();
     WidgetsBinding.instance.removeObserver(this);
@@ -332,13 +347,6 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
           lineJoin: 'round',
         ),
       );
-      if(roadFeed!=null){
-        await c.addGeoJsonSource('drive-notices',noticeFeatures);
-        await c.addCircleLayer('drive-notices','drive-notices-mark',const m.CircleLayerProperties(
-          circleColor:['get','color'],circleRadius:10,circleStrokeColor:'#402714',circleStrokeWidth:2));
-        await c.addSymbolLayer('drive-notices','drive-notices-label',const m.SymbolLayerProperties(
-          textField:['get','symbol'], textColor:'#402714',textSize:14,textAllowOverlap:true,textIgnorePlacement:true));
-      }
       await c.addGeoJsonSource('drive-end', feature(track.points.last));
       await c.addCircleLayer(
         'drive-end',
@@ -352,7 +360,7 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
       );
       if (mounted) {
         setState(() => ready = true);
-        await paintNotices();
+        cameraMoved();
         if (widget.replay) await replayFix();
         await positionCamera();
       }
@@ -519,7 +527,10 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
                           ? tracking
                           : m.MyLocationTrackingMode.none,
                       onUserLocationUpdated: widget.replay ? null : fix,
-                      onMapCreated: (c) => map = c,
+                      onMapCreated: (c) { if(mounted)setState(()=>map=c); },
+                      trackCameraPosition:notices.isNotEmpty,
+                      onCameraMove:(_)=>cameraMoved(),
+                      onCameraIdle:cameraMoved,
                       onStyleLoadedCallback: style,
                       onCameraTrackingDismissed: () {
                         if (mounted && showArrow && follow)
@@ -527,6 +538,9 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
                       },
                     ),
                   ),
+                  if(map!=null && notices.isNotEmpty)
+                    Positioned.fill(child:DriveNoticeOverlay(key:ObjectKey(map),notices:notices,camera:cameraChanges,
+                      project:map!.toScreenLocationBatch,onTap:(row)=>showRoadNotices(context,[row]))),
                   if (widget.replay && ready && follow)
                     Center(
                       child: IgnorePointer(
@@ -607,7 +621,7 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
                   if(roadFeed!=null) Positioned(left:14,bottom:36,child:Column(
                     crossAxisAlignment:CrossAxisAlignment.start,children:[
                       if(notices.isNotEmpty) ActionChip(label:Text('Avisos cercanos · ${notices.length}'),
-                        onPressed:()=>showRoadNotices(context,notices)),
+                        onPressed:chooseNotice),
                       FilledButton.icon(onPressed:reportRoad,icon:const Icon(Icons.add_alert_outlined),
                         label:const Text('Avisar')),
                     ])),

@@ -205,8 +205,12 @@ class _RoadReportState extends State<RoadReportSheet> {
   );
 }
 
-void showRoadNotices(BuildContext context, List<Map<String, dynamic>> rows) {
-  showModalBottomSheet<void>(
+Future<Map<String, dynamic>?> showRoadNotices(
+  BuildContext context,
+  List<Map<String, dynamic>> rows, {
+  bool selectOnMap = false,
+}) {
+  return showModalBottomSheet<Map<String, dynamic>>(
     context: context,
     showDragHandle: true,
     builder: (ctx) => SafeArea(
@@ -219,6 +223,13 @@ void showRoadNotices(BuildContext context, List<Map<String, dynamic>> rows) {
                 backgroundColor: roadColor(r['aportes'] ?? 1),
                 child: Icon(roadIcon(r['tipo_vial']), color: Colors.black87),
               ),
+              onTap: selectOnMap ? () => Navigator.pop(ctx, r) : null,
+              trailing: selectOnMap
+                  ? const Tooltip(
+                      message: 'Ver en el mapa',
+                      child: Icon(Icons.map_outlined),
+                    )
+                  : null,
               title: Text(roadLabels[r['tipo_vial']] ?? 'Aviso vial'),
               subtitle: Text(
                 'Sector aproximado · ${roadSource(r)} · hasta ${TimeOfDay.fromDateTime(DateTime.parse(r['vence_en']).toLocal()).format(ctx)}',
