@@ -30,6 +30,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (providers.gradleProperty("target").orNull?.endsWith("preview_drive.dart") == true) {
+                applicationIdSuffix = ".vista_previa"
+                versionNameSuffix = "-vista-previa"
+            }
+        }
         release {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.

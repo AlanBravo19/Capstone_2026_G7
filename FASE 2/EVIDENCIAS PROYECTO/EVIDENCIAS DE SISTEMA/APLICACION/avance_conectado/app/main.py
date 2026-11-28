@@ -40,7 +40,7 @@ if config.alertas_demo and (not DEMO or (os.getenv('VERCEL') and not ENSAYO_PUBL
 
 app = FastAPI(
     title="RutaAlerta API",
-    version="0.28.0",
+    version="0.29.0",
     description="Beta colaborativa: TOTP, seguimiento, publicación revisada y fotos privadas. Correo y SMS dependen de la configuración de proveedores.",
 )
 app.include_router(cuentas.router)

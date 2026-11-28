@@ -1,5 +1,12 @@
 # RutaAlerta · Beta 0.25.1
 
+## Navegación Android 0.29.0
+
+En **Mis lugares y rutas**, elige Casa → Trabajo o Trabajo → Casa, o indica un origen y un destino. Al aceptar el cálculo, RutaAlerta consulta a OSRM y compara los recorridos disponibles con las zonas históricas y alertas vigentes. En cada alternativa, **Navegar con RutaAlerta** inicia el seguimiento por GPS con perspectiva 3D, indicaciones, distancia restante y avisos históricos. Google Maps y Waze calculan su propio itinerario.
+
+Para la presentación, abre **⋮ → Probar navegación y aviso de voz** y pulsa reproducir. El recorrido de Concepción y la zona señalada como ejemplo vienen incluidos en la aplicación. La reproducción de prueba usa posiciones simuladas y funciona sin permisos de ubicación. El mapa base puede requerir conexión. El audio está incluido en la APK.
+
+
 En **Colaborar** escribe una comuna o sector para filtrar las solicitudes vigentes. La búsqueda acepta nombres sin tilde, palabras en distinto orden y coincidencias desde el inicio de una palabra. Por ejemplo, `concepcion centro` encuentra una alerta publicada como `Sector A · Centro · Prueba en Concepción`. El filtro usa la etiqueta territorial aprobada de cada publicación.
 
 ## Beta 0.25.0

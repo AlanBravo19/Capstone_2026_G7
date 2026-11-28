@@ -55,7 +55,7 @@ def ruta(datos:Ruta,usuario=Depends(usuario_actual),conn=Depends(obtener_conexio
  coordinates=f'{a.longitud:.6f},{a.latitud:.6f};{b.longitud:.6f},{b.latitud:.6f}'
  try:
   with httpx.Client(timeout=12,follow_redirects=False,headers={'User-Agent':'RutaAlerta-Capstone/0.8'}) as client:
-   with client.stream('GET',f'https://router.project-osrm.org/route/v1/driving/{coordinates}',params={'alternatives':'true','steps':'false','overview':'full','geometries':'geojson'}) as response:
+   with client.stream('GET',f'https://router.project-osrm.org/route/v1/driving/{coordinates}',params={'alternatives':'true','steps':'true','overview':'full','geometries':'geojson'}) as response:
     if response.status_code!=200:raise ValueError()
     chunks=[];size=0
     for chunk in response.iter_bytes():
@@ -69,7 +69,16 @@ def ruta(datos:Ruta,usuario=Depends(usuario_actual),conn=Depends(obtener_conexio
    geometry=candidate['geometry'];pts=geometry['coordinates'];distance=float(candidate['distance']);duration=float(candidate['duration'])
    if geometry['type']!='LineString' or not 2<=len(pts)<=25000 or not math.isfinite(distance) or not math.isfinite(duration) or not 0<=distance<=5000000 or not 0<=duration<=1000000:raise ValueError()
    if any(len(p)!=2 or not all(isinstance(v,(int,float)) and math.isfinite(v) for v in p) or not -180<=p[0]<=180 or not -90<=p[1]<=90 for p in pts):raise ValueError()
-   found.append({'distancia_m':distance,'duracion_s':duration,'geometria':geometry})
+   indicaciones = []
+   acumulada = 0.0
+   for leg in candidate.get('legs', []):
+    for step in leg.get('steps', []):
+     maniobra = step.get('maneuver', {})
+     indicaciones.append({'desde_m': acumulada, 'tipo': maniobra.get('type', ''),
+         'sentido': maniobra.get('modifier', ''), 'calle': step.get('name', ''),
+         'salida': maniobra.get('exit')})
+     acumulada += float(step['distance'])
+   found.append({'distancia_m':distance,'duracion_s':duration,'geometria':geometry,'indicaciones':indicaciones})
   if not found:raise ValueError()
  except (httpx.HTTPError,ValueError,TypeError,KeyError):
   raise HTTPException(503,'No se pudo calcular la ruta. Puedes abrir el destino en Google Maps o Waze. No se mostrará una línea recta como si fuera una ruta.') from None

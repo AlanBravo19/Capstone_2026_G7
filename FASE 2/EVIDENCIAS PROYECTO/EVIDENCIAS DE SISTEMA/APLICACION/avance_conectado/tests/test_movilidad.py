@@ -50,11 +50,12 @@ def test_ruta_consentimiento_y_respuesta_realista_controlada(client,ciudadano,mo
  assert client.post('/rutas/calcular',headers=ciudadano['headers'],json=request).status_code==422
  real_client=httpx.Client
  def respond(req):
-  assert req.url.host=='router.project-osrm.org'
-  return httpx.Response(200,json={'code':'Ok','routes':[{'distance':4200,'duration':600,'geometry':{'type':'LineString','coordinates':[[-73.05,-36.82],[-73.08,-36.84]]}}]})
+  assert req.url.host=='router.project-osrm.org' and req.url.params['steps']=='true'
+  return httpx.Response(200,json={'code':'Ok','routes':[{'distance':4200,'duration':600,'legs':[{'steps':[{'maneuver':{'type':'depart'},'distance':160,'name':'Origen'},{'maneuver':{'type':'turn','modifier':'right'},'distance':4040,'name':'Destino'}]}],'geometry':{'type':'LineString','coordinates':[[-73.05,-36.82],[-73.08,-36.84]]}}]})
  monkeypatch.setattr(movilidad.httpx,'Client',lambda **kw:real_client(transport=httpx.MockTransport(respond),**kw))
  r=client.post('/rutas/calcular',headers=ciudadano['headers'],json={**request,'consentimiento_proveedor':True});assert r.status_code==200,r.text
  assert r.json()['rutas'][0]['distancia_m']==4200
+ assert r.json()['rutas'][0]['indicaciones'][1]=={'desde_m':160,'calle':'Destino','tipo':'turn','sentido':'right','salida':None}
 
 def test_ruta_error_no_inventa_trazado(client,ciudadano,monkeypatch):
  real_client=httpx.Client

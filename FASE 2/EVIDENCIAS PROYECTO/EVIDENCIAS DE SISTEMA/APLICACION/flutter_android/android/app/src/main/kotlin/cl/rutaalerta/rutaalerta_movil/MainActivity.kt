@@ -10,6 +10,11 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var drivePlayer: TripVoice? = null
+    private fun stopDriveVoice() {
+        drivePlayer?.close()
+        drivePlayer = null
+    }
     private lateinit var vault: BiometricVault
     private lateinit var navigation: NavigationBridge
     private var pending: MethodChannel.Result? = null
@@ -25,6 +30,15 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger,"cl.rutaalerta/movilidad").setMethodCallHandler { call,result -> navigation.handle(call,result) }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cl.rutaalerta/trayecto").setMethodCallHandler { call, result ->
             when (call.method) {
+                "driveZoneSilence" -> { stopDriveVoice(); result.success(null) }
+                "driveZoneEntered" -> {
+                    if (call.argument<Boolean>("replay") == true || !TripLocationService.running) {
+                        val clip = if (call.argument<Boolean>("ensayo") == true) R.raw.zona_ensayo else R.raw.zona_historica
+                        val voice = drivePlayer ?: TripVoice(this).also { drivePlayer = it }
+                        voice.play(clip)
+                    }
+                    result.success(null)
+                }
                 "mapLocationAllowed" -> result.success(hasLocation())
                 "requestMapLocation" -> {
                     if (pendingMap != null || pending != null) result.error("busy", "Completa primero la solicitud de permisos en curso.", null)
@@ -85,6 +99,7 @@ class MainActivity : FlutterActivity() {
         if (requestCode == 731) { val result = pending; pending = null; if (result != null) launchTrip(result) }
     }
     override fun onDestroy() {
+        stopDriveVoice()
         pending?.error("cancelled", "Solicitud cancelada. Vuelve a iniciar el trayecto.", null)
         pending = null
         pendingMap?.error("cancelled", "Solicitud cancelada.", null)

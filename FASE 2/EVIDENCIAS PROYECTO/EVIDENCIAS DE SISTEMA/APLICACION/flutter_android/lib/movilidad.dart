@@ -10,6 +10,8 @@ import 'session.dart';
 import 'ui.dart';
 import 'expanded.dart';
 import 'trip.dart';
+import 'drive_screen.dart';
+import 'drive_example.dart';
 
 class Mobility {
   static const channel = MethodChannel('cl.rutaalerta/movilidad');
@@ -195,7 +197,21 @@ class _PlacesRoutesScreenState extends State<PlacesRoutesScreen> {
     final casa = places.where((p) => p['tipo'] == 'casa').firstOrNull;
     final trabajo = places.where((p) => p['tipo'] == 'trabajo').firstOrNull;
     return Scaffold(
-      appBar: AppBar(title: const Text('Mis lugares y rutas')),
+      appBar: AppBar(
+        title: const Text('Mis lugares y rutas'),
+        actions: [PopupMenuButton<String>(
+          tooltip: 'Más opciones de navegación',
+          onSelected: (_) async {
+            try {
+              final example = await loadDriveExample();
+              if (context.mounted) openScreen(context, example);
+            } catch (_) {
+              if (context.mounted) feedback(context, 'No se pudo abrir el recorrido de prueba.');
+            }
+          },
+          itemBuilder: (_) => const [PopupMenuItem(value: 'ensayo', child: Text('Probar navegación y aviso de voz'))],
+        )],
+      ),
       body: RefreshIndicator(
         onRefresh: load,
         child: ListView(
@@ -207,17 +223,21 @@ class _PlacesRoutesScreenState extends State<PlacesRoutesScreen> {
                 children: [
                   const SectionTitle('¿A dónde vas?'),
                   if (casa != null && trabajo != null)
-                    OutlinedButton.icon(
-                      onPressed: busy
-                          ? null
-                          : () => setState(() {
-                              origin = casa;
-                              destination = trabajo;
-                              result = null;
-                            }),
-                      icon: const Icon(Icons.work_outline),
-                      label: const Text('De Casa a Trabajo'),
-                    ),
+                    Wrap(spacing: 8, children: [
+                      for (final (start, end, label) in [
+                        (casa, trabajo, 'De Casa a Trabajo'),
+                        (trabajo, casa, 'De Trabajo a Casa'),
+                      ])
+                        ActionChip(
+                          label: Text(label),
+                          onPressed: busy ? null : () => setState(() {
+                            origin = start;
+                            destination = end;
+                            result = null;
+                            error = '';
+                          }),
+                        ),
+                    ]),
                   if (places.isEmpty)
                     TextButton.icon(
                       onPressed: () => edit('casa'),
@@ -324,36 +344,6 @@ class _PlacesRoutesScreenState extends State<PlacesRoutesScreen> {
                       busy ? 'Calculando…' : 'Ver alternativas de ruta',
                     ),
                   ),
-                  if (destination != null) ...[
-                    gap(),
-                    OutlinedButton.icon(
-                      onPressed: busy
-                          ? null
-                          : () => perform(
-                              context,
-                              () => Mobility.navigate(
-                                'google',
-                                destination!,
-                                origin: origin,
-                              ),
-                            ),
-                      icon: const Icon(Icons.navigation_outlined),
-                      label: const Text('Iniciar en Google Maps'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: busy
-                          ? null
-                          : () => perform(
-                              context,
-                              () => Mobility.navigate('waze', destination!),
-                            ),
-                      icon: const Icon(Icons.directions_car_outlined),
-                      label: const Text('Iniciar en Waze'),
-                    ),
-                    const Note(
-                      'Google Maps recibe origen y destino. Waze navega desde la posición actual del teléfono. Cada aplicación decide su propio recorrido; RutaAlerta no lee la ruta de Waze.',
-                    ),
-                  ],
                   if (error.isNotEmpty) Note(error),
                 ],
               ),
@@ -381,6 +371,16 @@ class _PlacesRoutesScreenState extends State<PlacesRoutesScreen> {
                               : '${route['cruces_zonas']} sectores con antecedentes o alertas en el recorrido',
                         ),
                       gap(),
+                      FilledButton.icon(
+                        icon: const Icon(Icons.navigation_rounded),
+                        label: const Text('Navegar con RutaAlerta'),
+                        onPressed: () => openScreen(context, DriveScreen(
+                          route: Map<String,dynamic>.from(route as Map),
+                          zones: result!['zonas'] as List? ?? [],
+                          simulatedZones: result!['simulacion'] == true,
+                          destination: destination?['nombre']?.toString() ?? 'Destino',
+                        )),
+                      ),
                       OutlinedButton(
                         onPressed: () => openScreen(
                           context,
@@ -396,6 +396,16 @@ class _PlacesRoutesScreenState extends State<PlacesRoutesScreen> {
                 ),
               Note('${result!['nota']}'),
             ],
+            if (destination != null)
+              ExpansionTile(
+                leading: const Icon(Icons.open_in_new_rounded),
+                title: const Text('Otras aplicaciones de navegación'),
+                children: [
+                  ListTile(title: const Text('Google Maps'), onTap: () => perform(context, () => Mobility.navigate('google',destination!,origin:origin))),
+                  ListTile(title: const Text('Waze'), onTap: () => perform(context, () => Mobility.navigate('waze',destination!))),
+                  const Note('Cada aplicación externa calcula su propio recorrido.'),
+                ],
+              ),
             ActionGroup(
               title: 'Lugares guardados',
               children: [

@@ -214,8 +214,8 @@ class _TripScreenState extends State<TripScreen> with WidgetsBindingObserver {
                   if (running && status['voiceState'] != 'off')
                     Note(switch (status['voiceState']) {
                       'ready' => 'Voz en español disponible.',
-                      'unavailable' => 'Voz no disponible. Instala una voz en español sin conexión desde los ajustes de Android. Las notificaciones siguen activas.',
-                      _ => 'Preparando la voz del teléfono…',
+                      'unavailable' => 'Audio no disponible. Las notificaciones siguen activas.',
+                      _ => 'Preparando los avisos de voz…',
                     }),
                   if (status['lat'] != null)
                     Note(

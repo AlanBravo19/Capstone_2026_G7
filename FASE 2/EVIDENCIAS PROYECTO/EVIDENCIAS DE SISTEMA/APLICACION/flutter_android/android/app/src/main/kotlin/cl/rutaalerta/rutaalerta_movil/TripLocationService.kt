@@ -83,7 +83,7 @@ class TripLocationService : Service(), LocationListener {
                 error = null
                 running = true
                 if (voiceEnabled && grouped) {
-                    voice = runCatching { TripVoice(this) { voiceState = it } }
+                    voice = runCatching { TripVoice(this).also { voiceState = "ready" } }
                         .getOrElse { voiceState = "unavailable"; null }
                 }
             }
@@ -109,8 +109,12 @@ class TripLocationService : Service(), LocationListener {
                 val title = if (n.encerronas > 0) "Zona con antecedentes de encerronas" else "Antecedentes históricos cerca"
                 val text = if (grouped) "${n.zone}: ${n.total} antecedentes revisados."
                     else "Antecedente publicado en ${n.zone}. Fuente: ${n.source}, ${n.published}."
-                val speech = n.speech(ensayo)
-                val voiceQueued = speech != null && runCatching { voice?.say(speech) == true }.getOrDefault(false)
+                val clip = when (n.voiceNotice(ensayo)) {
+                    EncerronaVoice.REHEARSAL -> R.raw.encerronas_ensayo
+                    EncerronaVoice.HISTORICAL -> R.raw.encerronas
+                    null -> null
+                }
+                val voiceQueued = clip != null && runCatching { voice?.play(clip) == true }.getOrDefault(false)
                 val channel = if (voiceQueued) SPOKEN_CHANNEL else ALERT_CHANNEL
                 val notification=Notification.Builder(this,channel).setContentTitle(prefix + title)
                     .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text+" Revisa este aviso cuando estés estacionado."))
