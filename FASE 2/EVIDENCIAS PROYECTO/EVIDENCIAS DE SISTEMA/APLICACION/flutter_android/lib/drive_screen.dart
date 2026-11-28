@@ -7,6 +7,8 @@ import 'package:maplibre_gl/maplibre_gl.dart' as m;
 import 'route_progress.dart';
 import 'drive_zone.dart';
 import 'trip.dart';
+import 'session.dart';
+import 'road_alert.dart';
 import 'zonas_historicas.dart';
 
 const _navy = Color(0xff102438);
@@ -16,6 +18,7 @@ class DriveScreen extends StatefulWidget {
   final Map<String, dynamic> route;
   final List zones;
   final String destination;
+  final Session? session;
   final bool replay;
   final bool simulatedZones;
   const DriveScreen({
@@ -23,6 +26,7 @@ class DriveScreen extends StatefulWidget {
     required this.route,
     required this.zones,
     required this.destination,
+    this.session,
     this.replay = false,
     this.simulatedZones = false,
   });
@@ -44,6 +48,40 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
       playing = false,
       off = false,
       arrived = false;
+  RoadFeed? roadFeed;
+  List<Map<String,dynamic>> notices = [];
+  RoadCenter? get roadCenter {
+    final p=point;
+    final t=lastFix;
+    if (!gps || !foreground || p==null || status.isNotEmpty || t==null ||
+        DateTime.now().difference(t)>const Duration(seconds:20)) return null;
+    return (lat:p.latitude,lon:p.longitude);
+  }
+  Future<void> reportRoad() async {
+    final session=widget.session;
+    if(session==null || widget.replay) return;
+    final at=roadCenter;
+    if(at==null || !session.canReport){
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(
+        at==null?'Espera una señal GPS precisa para ubicar el aviso.':'Verifica tu cuenta para enviar avisos.')));
+      return;
+    }
+    final observed=DateTime.now().toUtc();
+    final sent=await showModalBottomSheet<bool>(context:context,showDragHandle:true,isScrollControlled:true,
+      builder:(_)=>RoadReportSheet(session:session,at:at,observed:observed));
+    if(mounted && sent==true) ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content:Text('Aviso enviado a la central para revisión.')));
+  }
+
+  Map<String,dynamic> get noticeFeatures => {
+    'type':'FeatureCollection','features':[
+      for(final a in notices) feature(m.LatLng(a['lat'],a['lon']))
+    ]
+  };
+  Future<void> paintNotices() async {
+    if(!mounted || !ready || widget.replay || roadFeed==null)return;
+    try {await map?.setGeoJsonSource('drive-notices',noticeFeatures);} catch(_){/* Native view may be closing. */}
+  }
   Timer? ticker, expiry;
   DateTime? lastFix;
   bool sendingFix = false;
@@ -65,6 +103,13 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
       point = track.points.first;
       status = '';
     } else {
+      if(widget.session case final session?) {
+        roadFeed=RoadFeed(session,()=>roadCenter,(rows){
+          if(!mounted)return;
+          setState(()=>notices=rows);
+          unawaited(paintNotices());
+        });
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) => permission());
     }
   }
@@ -113,6 +158,7 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    roadFeed?.dispose();
     ticker?.cancel();
     expiry?.cancel();
     WidgetsBinding.instance.removeObserver(this);
@@ -149,6 +195,7 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
       setState(() => status = 'Señal GPS imprecisa');
       return;
     }
+    final first = roadCenter == null;
     lastFix = u.timestamp;
     expiry?.cancel();
     expiry = Timer(const Duration(seconds: 20) - age, () {
@@ -156,6 +203,7 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
     });
     checkZone(u.position);
     advance(u.position);
+    if(first) roadFeed?.refresh();
   }
 
   void advance(m.LatLng p) {
@@ -278,6 +326,13 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
           lineJoin: 'round',
         ),
       );
+      if(roadFeed!=null){
+        await c.addGeoJsonSource('drive-notices',noticeFeatures);
+        await c.addCircleLayer('drive-notices','drive-notices-mark',const m.CircleLayerProperties(
+          circleColor:'#fbb14b',circleRadius:10,circleStrokeColor:'#402714',circleStrokeWidth:2));
+        await c.addSymbolLayer('drive-notices','drive-notices-label',const m.SymbolLayerProperties(
+          textField:'!', textColor:'#402714',textSize:14,textAllowOverlap:true,textIgnorePlacement:true));
+      }
       await c.addGeoJsonSource('drive-end', feature(track.points.last));
       await c.addCircleLayer(
         'drive-end',
@@ -291,6 +346,7 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
       );
       if (mounted) {
         setState(() => ready = true);
+        await paintNotices();
         if (widget.replay) await replayFix();
         await positionCamera();
       }
@@ -542,6 +598,13 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
+                  if(roadFeed!=null) Positioned(left:14,bottom:36,child:Column(
+                    crossAxisAlignment:CrossAxisAlignment.start,children:[
+                      if(notices.isNotEmpty) ActionChip(label:Text('Avisos cercanos · ${notices.length}'),
+                        onPressed:()=>showRoadNotices(context,notices)),
+                      FilledButton.icon(onPressed:reportRoad,icon:const Icon(Icons.add_alert_outlined),
+                        label:const Text('Avisar')),
+                    ])),
                   Positioned(
                     right: 14,
                     bottom: 36,

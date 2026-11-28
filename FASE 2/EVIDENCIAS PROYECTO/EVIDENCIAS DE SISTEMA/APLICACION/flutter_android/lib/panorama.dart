@@ -3,6 +3,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'session.dart';
+import 'road_alert.dart';
 import 'expanded.dart';
 import 'ui.dart';
 import 'location_picker.dart';
@@ -33,6 +34,8 @@ class _PanoramaZonalState extends State<PanoramaZonal> {
     'Santiago': LatLng(-33.45, -70.66),
   };
   final mapa = MapController();
+  late final RoadFeed roadFeed;
+  List<Map<String,dynamic>> notices=[];
   late LatLng centro;
   late String sector;
   List<dynamic> solicitudes = [], historia = [], zonas = [];
@@ -45,6 +48,8 @@ class _PanoramaZonalState extends State<PanoramaZonal> {
     super.initState();
     centro = widget.session.centroZonal ?? const LatLng(-33, -71);
     sector = widget.session.nombreZona;
+    roadFeed=RoadFeed(widget.session,()=>widget.session.centroZonal==null?null:(lat:centro.latitude,lon:centro.longitude),
+      (rows){if(mounted)setState(()=>notices=rows);});
     if (widget.session.centroZonal != null) {
       cargar();
     } else {
@@ -56,11 +61,13 @@ class _PanoramaZonalState extends State<PanoramaZonal> {
 
   @override
   void dispose() {
+    roadFeed.dispose();
     mapa.dispose();
     super.dispose();
   }
 
   Future<void> cargar() async {
+    roadFeed.refresh(moved:true);
     final turno = ++peticion;
     setState(() {
       cargando = true;
@@ -290,6 +297,10 @@ class _PanoramaZonalState extends State<PanoramaZonal> {
           ),
         );
       }
+    }
+    for(final a in notices){
+      marcas.add(marca(LatLng(a['lat'],a['lon']),Icons.warning_amber_rounded,
+        const Color(0xffa95611),roadLabels[a['tipo_vial']]!,()=>showRoadNotices(context,[a])));
     }
     return Material(
       color: cardSurface,

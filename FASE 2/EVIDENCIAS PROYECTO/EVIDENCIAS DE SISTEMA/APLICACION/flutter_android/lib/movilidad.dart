@@ -400,6 +400,7 @@ class _PlacesRoutesScreenState extends State<PlacesRoutesScreen> {
                         icon: const Icon(Icons.navigation_rounded),
                         label: const Text('Navegar con RutaAlerta'),
                         onPressed: () => openScreen(context, DriveScreen(
+                          session: widget.session,
                           route: Map<String,dynamic>.from(route as Map),
                           zones: result!['zonas'] as List? ?? [],
                           simulatedZones: result!['simulacion'] == true,

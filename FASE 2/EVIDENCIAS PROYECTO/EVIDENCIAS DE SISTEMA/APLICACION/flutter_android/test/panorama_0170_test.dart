@@ -22,6 +22,10 @@ void main() {
         RutaApi(
           client: MockClient((r) async {
             metodos.add(r.method);
+            if(r.url.path.endsWith('/alertas-viales'))return http.Response(jsonEncode([{
+              'id_aviso':'a','tipo_vial':'encerrona','lat':-36.60,'lon':-72.10,
+              'vence_en':DateTime.now().toUtc().add(const Duration(minutes:10)).toIso8601String()
+            }]),200);
             return http.Response.bytes(
               utf8.encode(
                 jsonEncode({
@@ -89,7 +93,8 @@ void main() {
       await t.tap(source);
       await t.pumpAndSettle();
       expect(find.textContaining('Fuente de ensayo'), findsOneWidget);
-      expect(metodos, ['GET']);
+      expect(metodos, ['GET','GET']);
+      expect(find.bySemanticsLabel('Posible encerrona'),findsOneWidget);
     },
   );
   testWidgets('La lista vacía no ofrece un vehículo ficticio', (t) async {

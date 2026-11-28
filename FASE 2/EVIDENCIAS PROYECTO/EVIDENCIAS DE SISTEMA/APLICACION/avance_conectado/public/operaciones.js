@@ -103,18 +103,22 @@ function patchSection(draft,selector){
 }
 async function pollDesk(){
   if(polling||!token||document.hidden||content.getAttribute('aria-busy')==='true'||
-    !['cases','dashboard','pending'].includes(view))return;
+    !['cases','dashboard','pending','witness'].includes(view))return;
   const epoch=generation,session=token;
   polling=true;
   try{
-    const data=selected?await api(`/gestion/casos/${selected}/aportes`):
+    if(view==='witness' && content.querySelector('details[open]'))return;
+    const data=view==='witness'?await Promise.all([api('/gestion/testigos'),api('/casos')]):selected?await api(`/gestion/casos/${selected}/aportes`):
       view==='dashboard'?await Promise.all([api('/casos'),api('/gestion/testigos')]):
       await api(view==='pending'?'/gestion/aportes/pendientes':'/casos');
     if(epoch!==generation||session!==token)return;
     if(content.querySelector('.load-error')){await load();return;}
     const stamp=JSON.stringify(data);
     if(stamp===lastDeskSnapshot)return;
-    if(selected){
+    if(view==='witness'){
+      if(content.querySelector('details[open]'))return;
+      content.innerHTML=witnessQueue(...data);
+    }else if(selected){
       const section=el('case-avistamientos');
       if(!section)return;
       const unseen=data.filter(a=>!section.querySelector(`[data-sighting-id="${Number(a.id_avistamiento)}"]`));
@@ -664,8 +668,12 @@ function witnessQueue(items,cases){
       actions=action('Revisar sin asociar a un caso',path,selector('decision','Decisión',{revisado:'Dejar revisado',descartado:'Descartar'})+motives);
       if(Object.keys(options).length)actions+=action('Asociar a un caso abierto',path,'<input type="hidden" name="decision" value="asociado">'+selector('id_caso','Caso de la organización',options)+motives);
     }
-    return `<article class="card"><div class="row"><h2>${a.perspectiva==='pasajero'?'Aviso de pasajero':'Aviso de testigo'}</h2>${badge(a.estado)}</div>
-      <p><strong>${h(a.zona)}</strong> · ${h(date(a.observado_en))}</p><p>${h(a.descripcion)}</p><p>Patente observada: ${h(a.patente_observada||'Desconocida')}</p><p class="muted">Comprobante: ${h(a.id_aviso)}</p>
+    const vial=a.tipo_vial==='encerrona'?'Posible encerrona':'Peligro en la vía';
+    const vigente=a.tipo_vial && Date.parse(a.vence_vial)>Date.now();
+    if(vigente && a.estado==='pendiente')actions+=action('Publicar alerta en los mapas cercanos',path,'<input type="hidden" name="decision" value="publicar">'+motives);
+    if(vigente && a.publicada_vial)actions+=action('Retirar alerta del mapa','/gestion/testigos/'+encodeURIComponent(a.id_aviso)+'/retirar-alerta','');
+    return `<article class="card"><div class="row"><h2>${a.tipo_vial?vial:(a.perspectiva==='pasajero'?'Aviso de pasajero':'Aviso de testigo')}</h2>${badge(a.estado)}</div>
+      ${a.tipo_vial?`<p>Ubicación aproximada: ${h(a.lat)}, ${h(a.lon)} · ${vigente?(a.publicada_vial?'Publicada':a.estado==='pendiente'?'En revisión':'Sin publicar'):'Vencida'} · hasta ${h(date(a.vence_vial))}</p>`:''}<p><strong>${h(a.zona)}</strong> · ${h(date(a.observado_en))}</p><p>${h(a.descripcion)}</p><p>Patente observada: ${h(a.patente_observada||'Desconocida')}</p><p class="muted">Comprobante: ${h(a.id_aviso)}</p>
       ${a.motivo_revision?`<p>Decisión: ${h(a.motivo_revision)} ${a.folio?'· '+h(a.folio):''}</p>`:''}${actions}</article>`;
   }).join('');
 }
