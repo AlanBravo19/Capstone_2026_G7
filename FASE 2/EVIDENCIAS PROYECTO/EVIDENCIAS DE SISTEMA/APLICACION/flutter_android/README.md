@@ -1,5 +1,12 @@
 # RutaAlerta · Beta 0.25.1
 
+## Android 0.30.0 · Destinos desde el mapa
+
+En Inicio, toca el mapa de **Actividad en tu zona** para ampliarlo. El buscador **¿A dónde vas?** permite usar Casa, Trabajo, un destino reciente, una dirección o un punto elegido en el mapa. La ruta parte de tu GPS con tu permiso. Puedes cambiar el origen o abrir Google Maps o Waze.
+
+La aplicación recuerda los últimos ocho destinos utilizados en este teléfono, por cuenta. Puedes quitarlos desde **Borrar recientes**. La lista se cifra en Android y se guarda localmente. Casa y Trabajo se consultan desde los lugares guardados de la cuenta.
+
+
 ## Navegación Android 0.29.0
 
 En **Mis lugares y rutas**, elige Casa → Trabajo o Trabajo → Casa, o indica un origen y un destino. Al aceptar el cálculo, RutaAlerta consulta a OSRM y compara los recorridos disponibles con las zonas históricas y alertas vigentes. En cada alternativa, **Navegar con RutaAlerta** inicia el seguimiento por GPS con perspectiva 3D, indicaciones, distancia restante y avisos históricos. Google Maps y Waze calculan su propio itinerario.

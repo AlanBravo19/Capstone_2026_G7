@@ -6,6 +6,8 @@ import 'session.dart';
 import 'expanded.dart';
 import 'ui.dart';
 import 'location_picker.dart';
+import 'destination_search.dart';
+import 'movilidad.dart';
 import 'zonas_historicas.dart';
 
 import 'dart:math' as math;
@@ -299,7 +301,7 @@ class _PanoramaZonalState extends State<PanoramaZonal> {
           SizedBox(
             height: widget.compacto
                 ? 230
-                : math.min(570, MediaQuery.sizeOf(context).height * .60),
+                : math.min(760, MediaQuery.sizeOf(context).height * .74),
             child: Stack(
               children: [
                 RutaMap(
@@ -321,8 +323,26 @@ class _PanoramaZonalState extends State<PanoramaZonal> {
                       ),
                     ),
                   ),
+                if (!widget.compacto)
+                  Positioned(top: 10, left: 12, right: 12, child: Material(
+                    color:Theme.of(context).colorScheme.surface,
+                    elevation:3, borderRadius:BorderRadius.circular(28),
+                    child: InkWell(borderRadius:BorderRadius.circular(28),
+                      onTap: () async {
+                        final dest = await Navigator.push<Destination>(context, MaterialPageRoute(
+                          builder: (_) => DestinationSearch(session: widget.session)));
+                        if (context.mounted && dest != null) {
+                          await Navigator.push<void>(context,MaterialPageRoute(builder: (_) =>
+                            PlacesRoutesScreen(session: widget.session, initialDestination:dest)));
+                        }
+                      },
+                      child:const Padding(padding:EdgeInsets.symmetric(horizontal:18,vertical:13),
+                        child:Row(children:[Icon(Icons.search_rounded),SizedBox(width:12),
+                          Expanded(child:Text('¿A dónde vas?', style:TextStyle(fontSize:17,fontWeight:FontWeight.w600)))])),
+                    ),
+                  )),
                 Positioned(
-                  top: 10,
+                  top: widget.compacto ? 10 : 72,
                   left: 10,
                   child: Material(
                     color: navy,
@@ -363,7 +383,7 @@ class _PanoramaZonalState extends State<PanoramaZonal> {
                 ),
                 Positioned(
                   right: 8,
-                  top: 8,
+                  top: widget.compacto ? 8 : 68,
                   child: IconButton.filledTonal(
                     onPressed: gpsOcupado ? null : () => ubicar(),
                     icon: const Icon(Icons.my_location),

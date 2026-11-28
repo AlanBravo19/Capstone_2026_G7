@@ -12,6 +12,7 @@ import 'expanded.dart';
 import 'trip.dart';
 import 'drive_screen.dart';
 import 'drive_example.dart';
+import 'destination_search.dart';
 
 class Mobility {
   static const channel = MethodChannel('cl.rutaalerta/movilidad');
@@ -44,7 +45,8 @@ class Mobility {
 
 class PlacesRoutesScreen extends StatefulWidget {
   final Session session;
-  const PlacesRoutesScreen({super.key, required this.session});
+  final Destination? initialDestination;
+  const PlacesRoutesScreen({super.key, required this.session, this.initialDestination});
   @override
   State<PlacesRoutesScreen> createState() => _PlacesRoutesScreenState();
 }
@@ -56,10 +58,22 @@ class _PlacesRoutesScreenState extends State<PlacesRoutesScreen> {
   String error = '';
   bool busy = false;
   bool avoidZones = true;
+  bool showForm = true;
   @override
   void initState() {
     super.initState();
+    destination = widget.initialDestination;
+    showForm = destination == null;
     load();
+    if (destination != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        await gps();
+        if (!mounted) return;
+        if (origin != null) { await calculate(); }
+        else { setState(() => showForm = true); }
+      });
+    }
   }
 
   Future<void> load() async {
@@ -180,6 +194,10 @@ class _PlacesRoutesScreenState extends State<PlacesRoutesScreen> {
         },
       );
       if (mounted) {
+        if ((r['rutas'] as List).isNotEmpty) {
+          await DestinationHistory.remember(widget.session, destination!);
+        }
+        if (!mounted) return;
         setState(() {
           result = Map<String, dynamic>.from(r as Map);
           error = '';
@@ -217,7 +235,14 @@ class _PlacesRoutesScreenState extends State<PlacesRoutesScreen> {
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            Panel(
+            if(!showForm) Panel(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text(destination!['nombre'].toString(),style:Theme.of(context).textTheme.titleLarge),
+              Text(origin==null?'Buscando tu ubicación…':'Desde mi ubicación actual'),
+              TextButton.icon(onPressed:busy?null:()=>setState(()=>showForm=true),icon:const Icon(Icons.tune),label:const Text('Cambiar origen u opciones')),
+              if(result==null && origin!=null) FilledButton(onPressed:busy?null:calculate,child:Text(busy?'Calculando…':'Calcular ruta')),
+              if(error.isNotEmpty) Note(error),
+            ])),
+            if(showForm) Panel(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -401,8 +426,8 @@ class _PlacesRoutesScreenState extends State<PlacesRoutesScreen> {
                 leading: const Icon(Icons.open_in_new_rounded),
                 title: const Text('Otras aplicaciones de navegación'),
                 children: [
-                  ListTile(title: const Text('Google Maps'), onTap: () => perform(context, () => Mobility.navigate('google',destination!,origin:origin))),
-                  ListTile(title: const Text('Waze'), onTap: () => perform(context, () => Mobility.navigate('waze',destination!))),
+                  ListTile(title: const Text('Google Maps'), onTap: () => perform(context, () async { final d=destination!; await Mobility.navigate('google',d,origin:origin); await DestinationHistory.remember(widget.session,d); })),
+                  ListTile(title: const Text('Waze'), onTap: () => perform(context, () async { final d=destination!; await Mobility.navigate('waze',d); await DestinationHistory.remember(widget.session,d); })),
                   const Note('Cada aplicación externa calcula su propio recorrido.'),
                 ],
               ),

@@ -14,6 +14,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 class DeviceSession(context: Context) {
     private val prefs = context.getSharedPreferences("sesion_telefono", Context.MODE_PRIVATE)
+    private val recent = context.getSharedPreferences("destinos_privados", Context.MODE_PRIVATE)
     private val biometric = context.getSharedPreferences("vault_privado", Context.MODE_PRIVATE)
     private val alias = "rutaalerta.sesion.dispositivo"
 
@@ -28,9 +29,48 @@ class DeviceSession(context: Context) {
         return generator.generateKey()
     }
 
+    private fun recentKey(call: MethodCall): String {
+        val id = requireNotNull(call.argument<Number>("user")).toLong()
+        require(id > 0)
+        return "destinos.$id"
+    }
+
+    private fun readRecent(owner: String): org.json.JSONArray {
+        val blob = recent.getString(owner, null) ?: return org.json.JSONArray()
+        val bytes = Base64.decode(blob, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, bytes.copyOfRange(0,12)))
+        cipher.updateAAD(owner.toByteArray())
+        return org.json.JSONArray(cipher.doFinal(bytes,12,bytes.size-12).toString(Charsets.UTF_8))
+    }
+
+    private fun rememberPlace(owner: String, entry: org.json.JSONObject) {
+        val list = readRecent(owner)
+        val next = org.json.JSONArray().put(entry)
+        val type = entry.optString("tipo")
+        for(i in 0 until list.length()) {
+            val old = list.getJSONObject(i)
+            val duplicate = if(type.isNotEmpty()) old.optString("tipo") == type else
+                !old.has("tipo") && kotlin.math.abs(old.getDouble("latitud")-entry.getDouble("latitud")) < 0.00005 &&
+                  kotlin.math.abs(old.getDouble("longitud")-entry.getDouble("longitud")) < 0.00005
+            if (!duplicate && next.length()<8) next.put(old)
+        }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE,key(true))
+        cipher.updateAAD(owner.toByteArray())
+        val encrypted = cipher.iv + cipher.doFinal(next.toString().toByteArray())
+        check(recent.edit().putString(owner,Base64.encodeToString(encrypted,Base64.NO_WRAP)).commit())
+    }
+
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         try {
             when (call.method) {
+                "recentPlaces" -> result.success(readRecent(recentKey(call)).toString())
+                "clearRecentPlaces" -> { check(recent.edit().remove(recentKey(call)).commit()); result.success(null) }
+                "rememberPlace" -> {
+                    rememberPlace(recentKey(call), org.json.JSONObject(requireNotNull(call.argument<String>("entry"))))
+                    result.success(null)
+                }
                 "clear" -> { check(prefs.edit().clear().commit()); result.success(null) }
                 "save" -> {
                     val token = requireNotNull(call.argument<String>("token"))
