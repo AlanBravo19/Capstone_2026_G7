@@ -47,6 +47,14 @@ class NavigationBridge(private val activity:Activity) {
     }else Uri.parse("https://waze.com/ul").buildUpon().appendQueryParameter("ll","$lat,$lon").appendQueryParameter("navigate","yes").build()
     try { activity.startActivity(Intent(Intent.ACTION_VIEW,uri));result.success(null) }catch(_:Exception){result.error("browser","No se pudo abrir la aplicación de navegación.",null)}
    }
+   "dialEmergency" -> {
+    try {
+     activity.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:133")))
+     result.success(null)
+    } catch (_: android.content.ActivityNotFoundException) {
+     result.error("dialer", "No hay marcador telefónico disponible.", null)
+    }
+   }
    "openSource" -> {
     val uri=Uri.parse(call.argument<String>("url") ?: "")
     if(uri.scheme!="https" || uri.host.isNullOrEmpty() || uri.userInfo!=null){result.error("invalid","Enlace no válido.",null);return}

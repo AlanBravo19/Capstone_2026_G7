@@ -12,7 +12,6 @@ void main() {
   test('Color e icono distinguen corroboración y categoría', () {
     expect({roadColor(1), roadColor(2), roadColor(3)}.length, 3);
     expect(roadColor(4), roadColor(3));
-    expect(roadIcon('encerrona'), isNot(roadIcon('peligro')));
   });
   testWidgets('El mismo marcador cambia al llegar otra corroboración', (
     tester,
@@ -104,6 +103,8 @@ void main() {
       await tester.tap(find.text('Publicar en el mapa'));
       await tester.pump();
       expect(sent, isEmpty);
+      expect(tester.widgetList<RoadArtwork>(find.byType(RoadArtwork)).map((a) => a.kind),
+          ['encerrona', 'peligro']);
       await tester.tap(find.text('Posible encerrona'));
       await tester.pump();
       await tester.tap(find.text('Publicar en el mapa'));

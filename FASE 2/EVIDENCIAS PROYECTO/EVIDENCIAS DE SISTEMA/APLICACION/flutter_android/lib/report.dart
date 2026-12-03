@@ -355,9 +355,9 @@ class _ReportScreenState extends State<ReportScreen> {
                   autorizarFotoPublica = false;
                 }),
               ),
-              const Text(
+              Text(
                 'Opcional. La foto queda como evidencia privada.',
-                style: TextStyle(color: muted),
+                style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
               ),
               CheckboxListTile(
                 value: confirmaSustraccion,

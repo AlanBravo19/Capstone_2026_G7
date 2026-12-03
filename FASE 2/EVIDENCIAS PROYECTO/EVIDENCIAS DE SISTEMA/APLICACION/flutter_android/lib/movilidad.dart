@@ -30,6 +30,7 @@ class Mobility {
 
   static Future<void> source(String url) =>
       channel.invokeMethod('openSource', {'url': url});
+  static Future<void> dialEmergency() => channel.invokeMethod('dialEmergency');
   static Future<void> navigate(
     String provider,
     Map<String, dynamic> destination, {
@@ -160,7 +161,7 @@ class _PlacesRoutesScreenState extends State<PlacesRoutesScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Calcular recorrido'),
         content: const Text(
-          'Se enviarán las coordenadas de origen y destino al servidor de RutaAlerta y al servicio público OSRM para calcular alternativas. No se guardará tu recorrido. El tiempo es estimado y no incluye tráfico en vivo ni garantiza seguridad.',
+          'RutaAlerta y el servicio público OSRM recibirán el origen y el destino para calcular alternativas. Si te desvías mientras navegas, se enviará tu ubicación actual para recalcular. No se guardará tu recorrido. El tiempo es estimado y no incluye tráfico en vivo ni garantiza seguridad.',
         ),
         actions: [
           TextButton(
@@ -177,29 +178,14 @@ class _PlacesRoutesScreenState extends State<PlacesRoutesScreen> {
     if (yes != true || !mounted) return;
     setState(() => busy = true);
     try {
-      final r = await widget.session.api.request(
-        '/rutas/calcular',
-        method: 'POST',
-        body: {
-          'origen': {
-            'latitud': origin!['latitud'],
-            'longitud': origin!['longitud'],
-          },
-          'destino': {
-            'latitud': destination!['latitud'],
-            'longitud': destination!['longitud'],
-          },
-          'consentimiento_proveedor': true,
-          'evitar_zonas': avoidZones,
-        },
-      );
+      final r = await requestRoutes(origin!, destination!, avoidZones);
       if (mounted) {
         if ((r['rutas'] as List).isNotEmpty) {
           await DestinationHistory.remember(widget.session, destination!);
         }
         if (!mounted) return;
         setState(() {
-          result = Map<String, dynamic>.from(r as Map);
+          result = r;
           error = '';
         });
       }
@@ -208,6 +194,26 @@ class _PlacesRoutesScreenState extends State<PlacesRoutesScreen> {
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  Future<Map<String, dynamic>> requestRoutes(Map start, Map end, bool avoid) async {
+    final r = await widget.session.api.request(
+        '/rutas/calcular',
+        method: 'POST',
+        body: {
+          'origen': {
+            'latitud': start['latitud'],
+            'longitud': start['longitud'],
+          },
+          'destino': {
+            'latitud': end['latitud'],
+            'longitud': end['longitud'],
+          },
+          'consentimiento_proveedor': true,
+          'evitar_zonas': avoid,
+        },
+      );
+    return Map<String, dynamic>.from(r as Map);
   }
 
   @override
@@ -401,6 +407,9 @@ class _PlacesRoutesScreenState extends State<PlacesRoutesScreen> {
                         label: const Text('Navegar con RutaAlerta'),
                         onPressed: () => openScreen(context, DriveScreen(
                           session: widget.session,
+                          reroute: (p) => requestRoutes(
+                            {'latitud': p.latitude, 'longitud': p.longitude},
+                            destination!, avoidZones),
                           route: Map<String,dynamic>.from(route as Map),
                           zones: result!['zonas'] as List? ?? [],
                           simulatedZones: result!['simulacion'] == true,
@@ -733,7 +742,7 @@ class _PointPickerState extends State<PointPicker> {
         ),
         Expanded(
           child: m.MapLibreMap(
-            styleString: 'assets/mapa_azul.json',
+            styleString: mapStyle(context),
             initialCameraPosition: m.CameraPosition(
               target: m.LatLng(
                 widget.initialLat ?? -36.827,
@@ -803,13 +812,13 @@ class _RouteMapState extends State<RouteMap> {
           'type': 'FeatureCollection',
           'features': [
             for (final z in widget.zones)
+              if (z['geometria'] != null)
               {
                 'type': 'Feature',
                 'properties': {
+                  'opacity': z['origen']=='alerta' ? .13 : .42,
                   'color':
-                      '#${(z['origen'] == 'alerta'
-                          ? zonaActiva
-                          : concentracionAlta(z)
+                      '#${(z['origen']=='alerta' ? zonaActiva : concentracionAlta(z)
                           ? zonaAlta
                           : zonaModerada).toARGB32().toRadixString(16).substring(2)}',
                 },
@@ -822,7 +831,7 @@ class _RouteMapState extends State<RouteMap> {
           'manchas-historicas',
           const m.FillLayerProperties(
             fillColor: ['get', 'color'],
-            fillOpacity: .42,
+            fillOpacity: ['get','opacity'],
             fillOutlineColor: ['get', 'color'],
           ),
         );
@@ -842,6 +851,7 @@ class _RouteMapState extends State<RouteMap> {
         ),
       );
       final pts = geo['coordinates'] as List;
+      await addVehicleLayer(controller!, widget.zones);
       final lats = pts.map((p) => (p[1] as num).toDouble());
       final lons = pts.map((p) => (p[0] as num).toDouble());
       await controller!.animateCamera(
@@ -886,7 +896,7 @@ class _RouteMapState extends State<RouteMap> {
           if (error != null) Note(error!),
           Expanded(
             child: m.MapLibreMap(
-              styleString: 'assets/mapa_azul.json',
+              styleString: mapStyle(context),
               initialCameraPosition: m.CameraPosition(
                 target: m.LatLng(
                   (points[0][1] as num).toDouble(),

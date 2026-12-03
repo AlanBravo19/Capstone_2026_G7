@@ -1,4 +1,5 @@
 import 'foto_aporte.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import 'dart:convert';
 import 'dart:async';
@@ -82,6 +83,7 @@ class DataScreen extends StatefulWidget {
   final String title, path;
   final Widget Function(BuildContext, dynamic, VoidCallback) render;
   final int revision;
+  final bool embedded;
   const DataScreen({
     super.key,
     required this.session,
@@ -89,6 +91,7 @@ class DataScreen extends StatefulWidget {
     required this.path,
     required this.render,
     this.revision = 0,
+    this.embedded = false,
   });
   @override
   State<DataScreen> createState() => _DataScreenState();
@@ -119,7 +122,7 @@ class _DataScreenState extends State<DataScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: widget.embedded ? null : AppBar(
       title: Text(widget.title),
       actions: [IconButton(onPressed: reload, icon: const Icon(Icons.refresh))],
     ),
@@ -1081,25 +1084,48 @@ class _CommunityScreenState extends State<CommunityScreen> {
     super.dispose();
   }
 
+  Future<void> filterAction(String action) async {
+    if (action == 'gps') { await perform(context, () async {
+                final p = await Mobility.location();
+                if (mounted) {
+                  search({
+                    'lat': (p['lat'] as num).toStringAsFixed(2),
+                    'lon': (p['lon'] as num).toStringAsFixed(2),
+                    'radio_km': '30',
+                  });
+                }
+    }); } else { await perform(context, () async {
+                final d = await ask(
+                  context,
+                  'Ubicación para ordenar cercanía',
+                  {
+                    'lat': 'Latitud',
+                    'lon': 'Longitud',
+                    'radio_km': 'Radio en kilómetros',
+                  },
+                  values: {'radio_km': '30'},
+                );
+                if (d == null) return;
+                if (double.tryParse(d['lat'] ?? '') == null ||
+                    double.tryParse(d['lon'] ?? '') == null) {
+                  throw Exception('Ingresa coordenadas válidas.');
+                }
+                if (mounted) search(d);
+    }); }
+  }
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      if (widget.openMap != null)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-          child: SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: widget.openMap,
-              icon: const Icon(Icons.layers_outlined),
-              label: const Text('Ver mapa de zonas históricas'),
-            ),
-          ),
-        ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-        child: Row(
-          children: [
+  Widget build(BuildContext context) => Column(children:[
+    Padding(padding: const EdgeInsets.fromLTRB(16,6,16,0),
+      child:GlassPanel(child:Padding(padding:const EdgeInsets.fromLTRB(12,8,8,8),
+        child:Column(children:[
+          Row(children:[
+            SvgPicture.asset('assets/navegacion/vehiculo_buscado.svg',width:32,height:36),
+            const SizedBox(width:8),
+            Expanded(child:Text('Vehículos en búsqueda',style:Theme.of(context).textTheme.titleMedium)),
+            if(widget.openMap!=null) IconButton(tooltip:'Ver mapa de zonas históricas',
+              onPressed:widget.openMap,icon:const Icon(Icons.layers_outlined)),
+          ]),
+          Row(children:[
             Expanded(
               child: TextField(
                 controller: zone,
@@ -1117,6 +1143,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                 decoration: InputDecoration(
                   labelText: 'Buscar comuna o sector',
                   counterText: '',
+                  prefixIcon: const Icon(Icons.search_rounded),
                   suffixIcon: ListenableBuilder(
                     listenable: zone,
                     builder: (context, _) => zone.text.isEmpty
@@ -1133,56 +1160,20 @@ class _CommunityScreenState extends State<CommunityScreen> {
                 ),
               ),
             ),
-            IconButton(
-              tooltip: 'Buscar',
-              onPressed: () => search(),
-              icon: const Icon(Icons.search),
-            ),
-            IconButton(
-              tooltip: 'Buscar a 30 km de mi GPS',
-              icon: const Icon(Icons.my_location),
-              onPressed: () => perform(context, () async {
-                final p = await Mobility.location();
-                if (mounted) {
-                  search({
-                    'lat': (p['lat'] as num).toStringAsFixed(2),
-                    'lon': (p['lon'] as num).toStringAsFixed(2),
-                    'radio_km': '30',
-                  });
-                }
-              }),
-            ),
-            IconButton(
-              tooltip: 'Definir ubicación de búsqueda',
-              icon: const Icon(Icons.near_me_outlined),
-              onPressed: () => perform(context, () async {
-                final d = await ask(
-                  context,
-                  'Ubicación para ordenar cercanía',
-                  {
-                    'lat': 'Latitud',
-                    'lon': 'Longitud',
-                    'radio_km': 'Radio en kilómetros',
-                  },
-                  values: {'radio_km': '30'},
-                );
-                if (d == null) return;
-                if (double.tryParse(d['lat'] ?? '') == null ||
-                    double.tryParse(d['lon'] ?? '') == null) {
-                  throw Exception('Ingresa coordenadas válidas.');
-                }
-                if (mounted) search(d);
-              }),
-            ),
-          ],
-        ),
-      ),
+            PopupMenuButton<String>(tooltip:'Opciones de cercanía',onSelected:filterAction,
+              icon:const Icon(Icons.tune_rounded),itemBuilder:(_)=>const [
+                PopupMenuItem(value:'gps',child:Text('Buscar a 30 km de mi GPS')),
+                PopupMenuItem(value:'area',child:Text('Definir ubicación de búsqueda')),
+              ]),
+          ]),
+        ])))),
       Expanded(
         child: DataScreen(
           key: ValueKey(query),
           revision: revision,
           session: widget.session,
           title: 'Alertas de vehículos',
+          embedded: true,
           path: query.isEmpty ? '/colaboracion' : '/colaboracion?$query',
           render: (ctx, data, reload) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1193,10 +1184,10 @@ class _CommunityScreenState extends State<CommunityScreen> {
                 Note('Resultados para «$sectorBuscado»'),
               Text(
                 'Actualizado ${TimeOfDay.now().format(ctx)}',
-                style: const TextStyle(color: muted),
+                style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
               ),
               const Note(
-                'Sólo aparecen solicitudes revisadas y vigentes. No sigas vehículos ni confrontes a nadie.',
+                'Los sectores son aproximados. Si ves un vehículo, informa desde un lugar seguro.',
               ),
               if ((data['cercanos'] as List).isEmpty &&
                   (data['otras_zonas'] as List).isEmpty)
@@ -1220,7 +1211,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                 if ((data[group] as List).isNotEmpty)
                   SectionTitle(
                     group == 'cercanos'
-                        ? 'Dentro de 30 km'
+                        ? 'Dentro de ${proximity['radio_km'] ?? '30'} km'
                         : proximity.isEmpty
                         ? 'Solicitudes publicadas'
                         : 'Otras zonas',

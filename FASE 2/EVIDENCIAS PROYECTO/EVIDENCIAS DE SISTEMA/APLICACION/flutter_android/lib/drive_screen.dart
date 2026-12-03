@@ -2,13 +2,19 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:geolocator/geolocator.dart' as geo;
+import 'package:latlong2/latlong.dart' as geo_point;
 import 'package:maplibre_gl/maplibre_gl.dart' as m;
 
 import 'route_progress.dart';
+import 'drive_pose.dart';
 import 'drive_zone.dart';
 import 'drive_notice_overlay.dart';
 import 'trip.dart';
+import 'ui.dart' show feedback, mapStyle;
 import 'session.dart';
+import 'help_points.dart';
 import 'road_alert.dart';
 import 'zonas_historicas.dart';
 
@@ -20,25 +26,35 @@ class DriveScreen extends StatefulWidget {
   final List zones;
   final String destination;
   final Session? session;
+  final Future<Map<String, dynamic>> Function(m.LatLng)? reroute;
   final bool replay;
   final bool simulatedZones;
+  final Stream<m.UserLocation>? locations;
   const DriveScreen({
     super.key,
     required this.route,
     required this.zones,
     required this.destination,
     this.session,
+    this.reroute,
     this.replay = false,
     this.simulatedZones = false,
+    this.locations,
   });
   @override
   State<DriveScreen> createState() => _DriveState();
 }
 
 class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
-  late final track = RouteTrack(
-    widget.route['geometria']['coordinates'] as List,
-  );
+  late var route = widget.route;
+  late var zones = widget.zones;
+  late var simulatedZones = widget.simulatedZones;
+  late var track = RouteTrack(route['geometria']['coordinates'] as List);
+  DateTime? offSince, nextAttempt;
+  int deviation = 0;
+  bool calculating = false, retryPending = false;
+  bool drawing = false, zonesDirty = false;
+  double drawnAlong = double.negativeInfinity;
   m.MapLibreMapController? map;
   m.LatLng? point;
   bool ready = false,
@@ -105,6 +121,30 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
   Timer? ticker, expiry;
   DateTime? lastFix;
   bool sendingFix = false;
+  m.LatLng? movementOrigin;
+  bool moving = false, zooming = false, driveZoomApplied = false;
+  int touchEpoch = 0, zoomEpoch = 0;
+  static const overviewZoom = 16.65, drivingZoom = 17.65;
+
+  Future<void> frameMovingVehicle() async {
+    final c = map;
+    if (!mounted || c == null || !ready || !follow || !showArrow || !moving ||
+        zooming || driveZoomApplied) return;
+    final epoch = zoomEpoch = touchEpoch;
+    zooming = true;
+    driveZoomApplied = true;
+    try {
+      final completed = await c.animateCamera(m.CameraUpdate.zoomTo(drivingZoom),
+          duration: const Duration(milliseconds: 850));
+      if (!mounted || c != map || !follow || !showArrow || epoch != touchEpoch) return;
+      if (completed == false) driveZoomApplied = false;
+      await positionCamera();
+    } catch (_) {
+      driveZoomApplied = false;
+    } finally {
+      zooming = false;
+    }
+  }
   bool get showArrow => foreground && (widget.replay || gps);
   m.MyLocationTrackingMode get tracking => flat
       ? m.MyLocationTrackingMode.tracking
@@ -112,13 +152,35 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
 
   String status = 'Buscando señal GPS', mapError = '';
   double along = 0, heading = 0;
-  double get length => (widget.route['distancia_m'] as num).toDouble();
+  late DrivePose pose;
+  StreamSubscription<m.UserLocation>? gpsStream;
+  double displayAccuracy = 3, displaySpeed = 0;
+
+  void startGps() {
+    if (gpsStream != null || widget.replay) return;
+    final stream = widget.locations ?? geo.Geolocator.getPositionStream(
+      locationSettings: geo.AndroidSettings(accuracy: geo.LocationAccuracy.bestForNavigation,
+          intervalDuration: const Duration(seconds:1),distanceFilter:0),
+    ).map((p) => m.UserLocation(position:m.LatLng(p.latitude,p.longitude), timestamp:p.timestamp,
+        horizontalAccuracy:p.accuracy,verticalAccuracy:null, altitude:p.altitude,
+        speed:p.speed,bearing:null,heading:null));
+    gpsStream = stream.listen(fix,onError:(Object _) {
+      if (mounted) setState(() => status='Ubicación no disponible');
+    },onDone:(){gpsStream=null;});
+  }
+
+  void stopGps() {
+    gpsStream?.cancel();
+    gpsStream = null;
+  }
+  double get length => (route['distancia_m'] as num).toDouble();
   double get fraction => (along / track.metres.last).clamp(0, 1);
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     heading = track.locate(track.points.first).bearing;
+    pose = DrivePose(heading);
     if (widget.replay) {
       point = track.points.first;
       status = '';
@@ -141,13 +203,15 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
             request ? 'requestMapLocation' : 'mapLocationAllowed',
           ) ??
           false;
-      if (mounted)
+      if (mounted && foreground) {
         setState(() {
           gps = ok;
           status = ok
               ? 'Buscando señal GPS'
               : 'Permite el GPS para seguir tu posición';
         });
+        if (ok) startGps();
+      }
     } catch (_) {
       if (mounted)
         setState(() {
@@ -161,11 +225,16 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState s) {
     foreground = s == AppLifecycleState.resumed;
     if (!foreground) {
+      deviation++;
+      offSince = nextAttempt = null;
       unawaited(zoneVoice('driveZoneSilence'));
       ticker?.cancel();
       expiry?.cancel();
       playing = false;
       if (!widget.replay) {
+        stopGps();
+        pose = DrivePose(heading);
+        movementOrigin = null;
         lastFix = null;
         gps = false;
         status = 'Buscando señal GPS';
@@ -178,6 +247,7 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    stopGps();
     roadFeed?.dispose();
     cameraChanges.dispose();
     ticker?.cancel();
@@ -189,7 +259,7 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
 
   final visit = DriveZoneVisit();
   void checkZone(m.LatLng position) {
-    if (visit.update(widget.zones, position, DateTime.now())) {
+    if (visit.update(zones, position, DateTime.now())) {
       unawaited(zoneVoice('driveZoneEntered'));
     }
   }
@@ -198,7 +268,7 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
     try {
       await TripService.channel.invokeMethod<void>(method, {
         'replay': widget.replay,
-        'ensayo': widget.simulatedZones,
+        'ensayo': simulatedZones,
       });
     } catch (_) {
       // Devices without audio still display the in-map warning.
@@ -212,39 +282,105 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
         age.inSeconds < -5 ||
         (lastFix != null && !u.timestamp.isAfter(lastFix!)))
       return;
-    if ((u.horizontalAccuracy ?? 999) > 50) {
+    final accuracy = u.horizontalAccuracy;
+    if (accuracy == null || !accuracy.isFinite || accuracy <= 0 || accuracy > 50) {
+      offSince = null;
       setState(() => status = 'Señal GPS imprecisa');
       return;
     }
     final first = roadCenter == null;
+    if (first) offSince = null;
     lastFix = u.timestamp;
     expiry?.cancel();
     expiry = Timer(const Duration(seconds: 20) - age, () {
       if (mounted) setState(() => status = 'Esperando señal GPS');
     });
     checkZone(u.position);
-    advance(u.position);
+    advance(u.position, u.timestamp, accuracy);
+    final snapped = track.pointAt(along);
+    final onStreet = !off && RouteTrack.distance(snapped,u.position) <= math.min(18,accuracy+5);
+    pose.update(u.position,onStreet ? snapped : u.position,accuracy,u.speed,
+        routeBearing:onStreet ? track.courseAt(along) : null);
+    heading = pose.bearing;
+    displayAccuracy = accuracy;
+    displaySpeed = pose.moving ? math.max(0, u.speed ?? 0) : 0;
+    unawaited(drawLocation());
+    movementOrigin ??= u.position;
+    if (!moving && ((u.speed ?? 0) >= 2 ||
+        RouteTrack.distance(movementOrigin!, u.position) >= math.max(14, u.horizontalAccuracy! * 1.8))) {
+      moving = true;
+    }
+    unawaited(frameMovingVehicle());
     if(first) roadFeed?.refresh();
   }
 
-  void advance(m.LatLng p) {
+  void advance(m.LatLng p, DateTime time, double accuracy) {
     final hit = track.locate(p, previous: point == null ? null : along);
+    final tolerance = (accuracy * 1.5).clamp(25.0, 65.0);
+    final outside = hit.offset > tolerance || hit.along < along - 70;
+    if (!outside) {
+      if (off) deviation++;
+      offSince = nextAttempt = null;
+      retryPending = false;
+    } else {
+      offSince ??= time;
+    }
     setState(() {
       point = p;
-      off = hit.offset > 65;
+      off = outside;
       status = '';
       if (!off) {
-        along = hit.along;
-        heading = hit.bearing;
+        along = math.max(along, hit.along);
       }
       arrived =
           !off &&
           track.metres.last - along < 25 &&
           RouteTrack.distance(p, track.points.last) < 25;
     });
+    unawaited(drawProgress());
+    if (off && offSince != null && time.difference(offSince!) >= const Duration(seconds: 3) &&
+        (nextAttempt == null || !time.isBefore(nextAttempt!)) && !calculating) {
+      unawaited(recalculate(p));
+    }
     if (arrived) {
       ticker?.cancel();
       playing = false;
+    }
+  }
+
+  Future<void> recalculate(m.LatLng origin) async {
+    final request = widget.reroute;
+    if (request == null || widget.replay) return;
+    final id = deviation;
+    setState(() { calculating = true; retryPending = false; });
+    try {
+      final result = await request(origin);
+      if (!mounted || id != deviation || !off || !foreground || roadCenter == null) return;
+      final replacement = Map<String, dynamic>.from((result['rutas'] as List).first as Map);
+      final newTrack = RouteTrack(replacement['geometria']['coordinates'] as List);
+      final current = newTrack.locate(point!);
+      if (current.offset > 65) throw const FormatException('Ruta desactualizada');
+      setState(() {
+        route = replacement;
+        track = newTrack;
+        zones = result['zonas'] as List? ?? [];
+        simulatedZones = result['simulacion'] == true;
+        along = current.along;
+        off = false;
+        arrived = track.metres.last - along < 25 && RouteTrack.distance(point!, track.points.last) < 25;
+        offSince = nextAttempt = null;
+        zonesDirty = true;
+        drawnAlong = double.negativeInfinity;
+      });
+      checkZone(point!);
+      unawaited(drawProgress());
+    } catch (_) {
+      if (mounted && id == deviation && off) {
+        retryPending = true;
+        nextAttempt = DateTime.now().add(const Duration(seconds: 15));
+      }
+    } finally {
+      if (mounted) setState(() => calculating = false);
     }
   }
 
@@ -262,17 +398,18 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> replayFix() async {
+  Future<void> drawLocation() async {
     final c = map;
-    if (c == null || !foreground || sendingFix) return;
+    final target = widget.replay ? track.pointAt(along) : pose.position;
+    if (!ready || c == null || target == null || !foreground || sendingFix) return;
     sendingFix = true;
     try {
       await c.updateManualLocation(
         m.ManualLocationUpdate(
-          target: track.pointAt(along),
-          bearing: (track.courseAt(along) + 360) % 360,
-          horizontalAccuracy: 3,
-          speed: playing ? 15 : 0,
+          target: target,
+          bearing: ((widget.replay ? track.courseAt(along) : pose.bearing) + 360) % 360,
+          horizontalAccuracy: widget.replay ? 3 : displayAccuracy,
+          speed: widget.replay ? (playing ? 15 : 0) : displaySpeed,
         ),
       );
     } catch (_) {
@@ -290,43 +427,74 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
       'coordinates': [p.longitude, p.latitude],
     },
   };
-  Future<void> style() async {
-    final c = map;
-    if (c == null) return;
-    try {
-      if (widget.zones.isNotEmpty) {
-        await c.addGeoJsonSource('drive-zones', {
+  Map<String,dynamic> get zoneFeatures => {
           'type': 'FeatureCollection',
           'features': [
-            for (final z in widget.zones)
+            for (final z in zones)
               if (z['geometria'] != null)
                 {
                   'type': 'Feature',
                   'properties': {
-                    'tone': z['origen'] == 'alerta'
-                        ? '#fb3e66'
-                        : concentracionAlta(z)
+                    'opacity': z['origen']=='alerta' ? .13 : .38,
+                    'tone': z['origen']=='alerta' ? '#da4565' : concentracionAlta(z)
                         ? '#fc535c'
                         : '#ff9952',
                   },
                   'geometry': z['geometria'],
                 },
           ],
-        });
+        };
+
+  double get visibleStart => arrived ? track.metres.last : along;
+  Map<String,dynamic> remainingLine(double from) {
+    final coords = track.remainingCoordinates(from);
+    return {
+      'type':'FeatureCollection',
+      'features':[if (coords.isNotEmpty) {
+        'type':'Feature','properties':<String,dynamic>{},
+        'geometry':{'type':'LineString','coordinates':coords}
+      }]
+    };
+  }
+
+  Future<void> drawProgress() async {
+    final c = map;
+    if (!ready || c == null || drawing) return;
+    drawing = true;
+    try {
+      while (mounted && ready && map == c) {
+        if (zonesDirty) {
+          zonesDirty = false;
+          await c.setGeoJsonSource('drive-zones', zoneFeatures);
+          await c.setGeoJsonSource('vehiculos-activos', vehicleFeatures(zones));
+          await c.setGeoJsonSource('drive-end', feature(track.points.last));
+        }
+        final start = visibleStart;
+        if ((start - drawnAlong).abs() < (arrived ? 0.001 : 3)) break;
+        drawnAlong = start;
+        await c.setGeoJsonSource('drive-route', remainingLine(start));
+      }
+    } catch (_) {
+      drawnAlong = double.negativeInfinity;
+      zonesDirty = true;
+    } finally { drawing = false; }
+  }
+
+  Future<void> style() async {
+    final c = map;
+    if (c == null) return;
+    ready = false;
+    try {
+        await c.addGeoJsonSource('drive-zones', zoneFeatures);
         await c.addFillLayer(
           'drive-zones',
           'drive-zones-fill',
           const m.FillLayerProperties(
-            fillOpacity: .38,
+            fillOpacity: ['get','opacity'],
             fillColor: ['get', 'tone'],
           ),
         );
-      }
-      await c.addGeoJsonSource('drive-route', {
-        'type': 'Feature',
-        'properties': <String, dynamic>{},
-        'geometry': widget.route['geometria'],
-      });
+      await c.addGeoJsonSource('drive-route', remainingLine(visibleStart));
       await c.addLineLayer(
         'drive-route',
         'drive-casing',
@@ -348,6 +516,7 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
         ),
       );
       await c.addGeoJsonSource('drive-end', feature(track.points.last));
+      await addVehicleLayer(c, zones);
       await c.addCircleLayer(
         'drive-end',
         'drive-end-mark',
@@ -359,9 +528,12 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
         ),
       );
       if (mounted) {
+        drawnAlong = double.negativeInfinity;
+        zonesDirty = true;
         setState(() => ready = true);
+        await drawProgress();
         cameraMoved();
-        if (widget.replay) await replayFix();
+        await drawLocation();
         await positionCamera();
       }
     } catch (_) {
@@ -396,8 +568,11 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
         playing = false;
         arrived = true;
       }
-      unawaited(replayFix());
+      unawaited(drawLocation());
       if (finished || ms - lastHud >= 250) {
+        if (ms >= 850) moving = true;
+        unawaited(frameMovingVehicle());
+        unawaited(drawProgress());
         lastHud = ms;
         setState(() {});
       }
@@ -419,8 +594,8 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
       );
     if (off)
       return (
-        title: 'Fuera del recorrido',
-        subtitle: 'Vuelve a calcular desde tu ubicación',
+        title: calculating ? 'Recalculando ruta' : retryPending ? 'Reintentando la ruta' : 'Comprobando desvío',
+        subtitle: widget.destination,
         icon: Icons.alt_route,
       );
     if (arrived)
@@ -429,7 +604,7 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
         subtitle: widget.destination,
         icon: Icons.flag_rounded,
       );
-    final steps = widget.route['indicaciones'] as List? ?? [];
+    final steps = route['indicaciones'] as List? ?? [];
     final step = steps
         .cast<Map>()
         .where((s) => (s['desde_m'] as num) > length * fraction + 4)
@@ -479,6 +654,52 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> chooseHelpPoint() async {
+    final session = widget.session;
+    if (session == null) return;
+    final origin = point;
+    final fixTime = lastFix;
+    if (origin == null || fixTime == null ||
+        DateTime.now().difference(fixTime) > const Duration(seconds: 20)) {
+      feedback(context, 'Esperando ubicación para buscar cuarteles cercanos.');
+      return;
+    }
+    final List<HelpPoint> catalog;
+    try {
+      catalog = await HelpPoints.load();
+    } catch (_) {
+      if (mounted) feedback(context, 'No se pudo abrir el catálogo de cuarteles.');
+      return;
+    }
+    if (!mounted) return;
+    final nearby = HelpPoints.near(
+      catalog, geo_point.LatLng(origin.latitude, origin.longitude),
+    );
+    final selected = await showHelpPoints(
+      context, nearby, fromGps: true, selected: nearby.firstOrNull,
+    );
+    if (!mounted || selected == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('¿Cambiar destino?'),
+        content: Text('Finalizarás el recorrido actual para ir a ${selected.point.name}.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Seguir mi trayecto'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Cambiar destino'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    await openHelpRoute(context, session, selected, replace: true);
+  }
+
   Widget control(IconData icon, String label, VoidCallback onTap) => Material(
     color: _navy,
     borderRadius: BorderRadius.circular(15),
@@ -492,7 +713,7 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final guide = instruction();
-    final eta = (((widget.route['duracion_s'] as num) * (1 - fraction)) / 60)
+    final eta = (((route['duracion_s'] as num) * (1 - fraction)) / 60)
         .ceil();
     return Scaffold(
       backgroundColor: _navy,
@@ -503,18 +724,16 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
               child: Stack(
                 children: [
                   Positioned.fill(
-                    child: m.MapLibreMap(
-                      styleString: 'assets/mapa_azul.json',
+                    child: Listener(onPointerDown: (_) => touchEpoch++, child: m.MapLibreMap(
+                      styleString: mapStyle(context),
                       initialCameraPosition: m.CameraPosition(
                         target: track.points.first,
-                        zoom: 17.1,
+                        zoom: overviewZoom,
                         tilt: 55,
                         bearing: heading,
                       ),
                       compassEnabled: false,
-                      locationSource: widget.replay
-                          ? const m.ManualLocationSource()
-                          : const m.PlatformLocationSource(),
+                      locationSource: const m.ManualLocationSource(),
                       myLocationEnabled: showArrow,
                       myLocationRenderMode: showArrow
                           ? m.MyLocationRenderMode.gps
@@ -526,17 +745,16 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
                       myLocationTrackingMode: showArrow && follow
                           ? tracking
                           : m.MyLocationTrackingMode.none,
-                      onUserLocationUpdated: widget.replay ? null : fix,
                       onMapCreated: (c) { if(mounted)setState(()=>map=c); },
                       trackCameraPosition:notices.isNotEmpty,
                       onCameraMove:(_)=>cameraMoved(),
                       onCameraIdle:cameraMoved,
                       onStyleLoadedCallback: style,
                       onCameraTrackingDismissed: () {
-                        if (mounted && showArrow && follow)
+                        if (mounted && showArrow && follow && (!zooming || touchEpoch != zoomEpoch))
                           setState(() => follow = false);
                       },
-                    ),
+                    )),
                   ),
                   if(map!=null && notices.isNotEmpty)
                     Positioned.fill(child:DriveNoticeOverlay(key:ObjectKey(map),notices:notices,camera:cameraChanges,
@@ -548,21 +766,8 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
                           angle: flat
                               ? track.courseAt(along) * math.pi / 180
                               : 0,
-                          child: const Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              Icon(
-                                Icons.navigation_rounded,
-                                size: 48,
-                                color: Colors.white,
-                              ),
-                              Icon(
-                                Icons.navigation_rounded,
-                                size: 39,
-                                color: Color(0xff258eff),
-                              ),
-                            ],
-                          ),
+                          child: SvgPicture.asset('assets/navegacion/rumbo.svg',
+                              width: 58, height: 58, excludeFromSemantics: true),
                         ),
                       ),
                     ),
@@ -630,6 +835,18 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
                     bottom: 36,
                     child: Column(
                       children: [
+                        if (!widget.replay && widget.session != null) ...[
+                          Material(
+                            color: _navy,
+                            shape: const CircleBorder(),
+                            child: IconButton(
+                              tooltip: 'Carabineros cerca de mí',
+                              onPressed: chooseHelpPoint,
+                              icon: SvgPicture.asset(helpPointAsset, width: 25, height: 28),
+                            ),
+                          ),
+                          const SizedBox(height: 7),
+                        ],
                         control(
                           flat ? Icons.view_in_ar : Icons.layers_outlined,
                           flat ? 'Activar perspectiva 3D' : 'Ver en 2D',
@@ -642,12 +859,14 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
                           },
                         ),
                         const SizedBox(height: 7),
-                        control(Icons.my_location, 'Centrar recorrido', () {
+                        control(Icons.my_location, 'Centrar recorrido', () async {
                           setState(() => follow = true);
+                          driveZoomApplied = false;
                           if (!widget.replay && !gps) {
-                            permission();
+                            await permission();
                           } else {
-                            positionCamera();
+                            await positionCamera();
+                            await frameMovingVehicle();
                           }
                         }),
                       ],
@@ -675,7 +894,7 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          widget.simulatedZones
+                          simulatedZones
                               ? 'Zona histórica de ejemplo · Mantén la atención en la vía'
                               : 'Zona con antecedentes históricos · Mantén la atención en la vía',
                           style: const TextStyle(
@@ -737,7 +956,7 @@ class _DriveState extends State<DriveScreen> with WidgetsBindingObserver {
                         TextButton(
                           onPressed: () => Navigator.pop(context),
                           child: Text(
-                            off ? 'Replanificar' : 'Finalizar',
+                            'Finalizar',
                             style: const TextStyle(color: Colors.white),
                           ),
                         ),

@@ -159,10 +159,10 @@ class _TripScreenState extends State<TripScreen> with WidgetsBindingObserver {
                       Expanded(
                         child: Text(
                           running ? 'Trayecto activo' : 'Listo para salir',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.w800,
-                            color: ink,
+                            color: Theme.of(context).colorScheme.onSurface,
                           ),
                         ),
                       ),
@@ -170,9 +170,9 @@ class _TripScreenState extends State<TripScreen> with WidgetsBindingObserver {
                     ],
                   ),
                   gap(),
-                  const Text(
+                  Text(
                     'Puedes abrir Waze mientras el servicio de ubicación de RutaAlerta permanece activo. Detén el trayecto cuando termines.',
-                    style: TextStyle(color: muted),
+                    style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                   ),
                   gap(),
                   if (!running)

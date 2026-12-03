@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:uuid/uuid.dart';
 
 import 'session.dart';
@@ -14,8 +15,44 @@ Color roadColor(int count) => count >= 3
     : count == 2
     ? const Color(0xffff922c)
     : const Color(0xffffd44f);
-IconData roadIcon(dynamic kind) =>
-    kind == 'encerrona' ? Icons.car_crash : Icons.warning_amber_rounded;
+class RoadArtwork extends StatelessWidget {
+  final String kind;
+  final double size;
+  const RoadArtwork(this.kind, {super.key, this.size = 54});
+
+  @override
+  Widget build(BuildContext context) => SvgPicture.asset(
+    'assets/navegacion/${kind == 'encerrona' ? 'encerrona' : 'peligro'}.svg',
+    width: size, height: size, excludeFromSemantics: true,
+  );
+}
+
+class RoadPin extends StatelessWidget {
+  static const width = 52.0, height = 59.0;
+  final Map row;
+  final VoidCallback onTap;
+  const RoadPin(this.row, {super.key, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = roadColor(row['aportes'] ?? 1);
+    return Semantics(
+      button: true, label: '${roadLabels[row['tipo_vial']] ?? 'Aviso vial'} · ${roadSource(row)}',
+      child: GestureDetector(
+        onTap: onTap, behavior: HitTestBehavior.opaque,
+        child: SizedBox(width: width,height: height,child: Stack(alignment: Alignment.topCenter,children:[
+          Positioned(bottom: 3, child: Transform.rotate(angle: .785398,
+            child: Container(width: 15,height: 15,color: tone))),
+          Container(width: width,height: width,
+            decoration: BoxDecoration(color: const Color(0xfffff8e8), shape: BoxShape.circle,
+              border: Border.all(color: tone,width: 4),
+              boxShadow: const [BoxShadow(color: Colors.black45,blurRadius: 4,offset: Offset(0,1))]),
+            alignment: Alignment.center,child: RoadArtwork(row['tipo_vial'] ?? 'peligro',size: 42)),
+        ])),
+      ),
+    );
+  }
+}
 String roadSource(Map r) {
   final count = r['aportes'];
   if (count == null) return 'Revisado por la central';
@@ -180,18 +217,27 @@ class _RoadReportState extends State<RoadReportSheet> {
           const Text(
             'Si conduces, avisa cuando estés detenido. Con un vehículo verificado, tu aviso aparece en el mapa del sector.',
           ),
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final entry in roadLabels.entries)
-                ChoiceChip(
-                  label: Text(entry.value),
-                  selected: kind == entry.key,
-                  onSelected: sending
-                      ? null
-                      : (_) => setState(() => kind = entry.key),
-                ),
-            ],
+          Padding(padding: const EdgeInsets.symmetric(vertical: 14),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start,children: [
+              for (final entry in roadLabels.entries) ...[
+                if (entry.key != roadLabels.keys.first) const SizedBox(width: 10),
+                Expanded(child: Semantics(button: true, selected: kind == entry.key,
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Theme.of(context).colorScheme.onSurface,
+                      backgroundColor: kind == entry.key ? Theme.of(context).colorScheme.primaryContainer : null,
+                      side: BorderSide(color: kind == entry.key ? Theme.of(context).colorScheme.primary : Theme.of(context).dividerColor, width: 2),
+                      padding: const EdgeInsets.symmetric(horizontal: 6,vertical: 10),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
+                    onPressed: sending ? null : () => setState(() => kind = entry.key),
+                    child: Column(children:[
+                      RoadArtwork(entry.key,size: 64),
+                      Text(entry.value,textAlign: TextAlign.center),
+                    ]),
+                  ),
+                )),
+              ]
+            ]),
           ),
           if (error.isNotEmpty) Text(error),
           FilledButton.icon(
@@ -221,7 +267,7 @@ Future<Map<String, dynamic>?> showRoadNotices(
             ListTile(
               leading: CircleAvatar(
                 backgroundColor: roadColor(r['aportes'] ?? 1),
-                child: Icon(roadIcon(r['tipo_vial']), color: Colors.black87),
+                child: RoadArtwork(r['tipo_vial'] ?? 'peligro',size: 36),
               ),
               onTap: selectOnMap ? () => Navigator.pop(ctx, r) : null,
               trailing: selectOnMap

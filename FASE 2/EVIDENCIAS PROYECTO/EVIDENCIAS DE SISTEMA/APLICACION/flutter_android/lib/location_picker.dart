@@ -40,7 +40,7 @@ class RutaMap extends StatelessWidget {
       FlutterMap(
         mapController: controller,
         options: MapOptions(
-          backgroundColor: const Color(0xff0b1d32),
+          backgroundColor: Theme.of(context).colorScheme.surface,
           initialCenter: center,
           initialZoom: zoom,
           onTap: onSelected == null ? null : (_, point) => onSelected!(point),
@@ -52,7 +52,9 @@ class RutaMap extends StatelessWidget {
         ),
         children: [
           ColorFiltered(
-            colorFilter: const ColorFilter.matrix([
+            colorFilter: Theme.of(context).brightness == Brightness.light
+              ? const ColorFilter.mode(Colors.transparent, BlendMode.srcOver)
+              : const ColorFilter.matrix([
               -.19,
               -.06,
               -.025,
@@ -164,7 +166,7 @@ class _LocationPickerState extends State<LocationPicker> {
             validLocation(widget.value)
                 ? Icons.location_on
                 : Icons.location_off_outlined,
-            color: teal,
+            color: Theme.of(context).colorScheme.primary,
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -172,7 +174,7 @@ class _LocationPickerState extends State<LocationPicker> {
               validLocation(widget.value)
                   ? 'Lugar seleccionado'
                   : 'Ubicación sin seleccionar',
-              style: const TextStyle(color: ink, fontWeight: FontWeight.w700),
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurface, fontWeight: FontWeight.w700),
             ),
           ),
           if (widget.value != null)
@@ -267,7 +269,7 @@ class _LocationMapPageState extends State<_LocationMapPage> {
                     point: point!,
                     width: 48,
                     height: 48,
-                    child: const Icon(Icons.location_on, color: teal, size: 44),
+                    child: Icon(Icons.location_on, color: Theme.of(context).colorScheme.primary, size: 44),
                   ),
               ],
             ),

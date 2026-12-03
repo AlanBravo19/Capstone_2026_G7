@@ -345,10 +345,10 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: blueHighlight,
+                  color: Theme.of(context).colorScheme.secondaryContainer,
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: const Icon(Icons.directions_car_rounded, color: teal),
+                child: Icon(Icons.directions_car_rounded, color: Theme.of(context).colorScheme.primary),
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -357,16 +357,16 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
                   children: [
                     Text(
                       '${v['patente']}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 20,
                         letterSpacing: 1.5,
                         fontWeight: FontWeight.w800,
-                        color: ink,
+                        color: Theme.of(context).colorScheme.onSurface,
                       ),
                     ),
                     Text(
                       '${v['marca']} ${v['modelo']}',
-                      style: const TextStyle(color: muted),
+                      style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                     ),
                     gap(6),
                     StateChip(
@@ -398,7 +398,7 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
               IconButton(
                 tooltip: 'Quitar vehículo',
                 onPressed: busy ? null : () => unlink(v),
-                icon: const Icon(Icons.link_off_rounded, color: muted),
+                icon: Icon(Icons.link_off_rounded, color: Theme.of(context).colorScheme.onSurfaceVariant),
               ),
             ],
           ),

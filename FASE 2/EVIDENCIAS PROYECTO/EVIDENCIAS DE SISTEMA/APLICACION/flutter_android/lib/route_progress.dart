@@ -70,8 +70,7 @@ class RouteTrack {
         math.pi;
   }
 
-  LatLng pointAt(double distance) {
-    final at = distance.clamp(0, metres.last);
+  int _segmentStart(num at) {
     var lo = 0, hi = metres.length - 1;
     while (hi - lo > 1) {
       final mid = (lo + hi) ~/ 2;
@@ -81,6 +80,22 @@ class RouteTrack {
         hi = mid;
       }
     }
+    return lo;
+  }
+
+  List<List<double>> remainingCoordinates(double distance) {
+    if (distance >= metres.last) return [];
+    final start = pointAt(distance);
+    return [
+      [start.longitude, start.latitude],
+      for (var i = _segmentStart(distance) + 1; i < points.length; i++)
+        [points[i].longitude, points[i].latitude],
+    ];
+  }
+
+  LatLng pointAt(double distance) {
+    final at = distance.clamp(0, metres.last);
+    final lo = _segmentStart(at), hi = lo + 1;
     final span = metres[hi] - metres[lo];
     final t = span == 0 ? 0 : (at - metres[lo]) / span;
     return LatLng(

@@ -18,8 +18,9 @@ import 'testigos.dart';
 
 final rootNavigator = GlobalKey<NavigatorState>();
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await restoreAppearance();
   final session = Session(RutaApi())
     ..onSessionEnded = () {
       rootNavigator.currentState?.popUntil((route) => route.isFirst);
@@ -33,11 +34,15 @@ class RutaAlertaApp extends StatelessWidget {
   final Session session;
   const RutaAlertaApp({super.key, required this.session});
   @override
-  Widget build(BuildContext context) => MaterialApp(
+  Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
+    valueListenable: appearance,
+    builder: (_, mode, _) => MaterialApp(
     navigatorKey: rootNavigator,
     title: 'RutaAlerta',
     debugShowCheckedModeBanner: false,
-    theme: appTheme(),
+    theme: appTheme(Brightness.light),
+    darkTheme: appTheme(),
+    themeMode: mode,
     home: ListenableBuilder(
       listenable: session,
       builder: (_, _) => session.restoring || session.restoreError != null
@@ -78,7 +83,7 @@ class RutaAlertaApp extends StatelessWidget {
           ? MobileShell(key: const ValueKey('authenticated'), session: session)
           : LoginScreen(session: session),
     ),
-  );
+  ));
 }
 
 class MobileShell extends StatefulWidget {
@@ -210,30 +215,31 @@ class _MobileShellState extends State<MobileShell> {
       leading: index == 1 || index == 2
           ? BackButton(onPressed: () => navigate(0))
           : null,
-      title: const Row(
+      title: Row(
         children: [
           DecoratedBox(
             decoration: BoxDecoration(
-              color: blueHighlight,
+              color: Theme.of(context).colorScheme.secondaryContainer,
               borderRadius: BorderRadius.all(Radius.circular(11)),
             ),
             child: Padding(
               padding: EdgeInsets.all(7),
-              child: Icon(Icons.radar_rounded, color: teal, size: 20),
+              child: Icon(Icons.radar_rounded, color: Theme.of(context).colorScheme.primary, size: 20),
             ),
           ),
           SizedBox(width: 10),
-          Text(
+          const Flexible(child: FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text(
             'RutaAlerta',
             style: TextStyle(
               fontWeight: FontWeight.w800,
               fontSize: 21,
               letterSpacing: -.6,
             ),
-          ),
+          ))),
         ],
       ),
       actions: [
+        const ThemeSwitch(),
         IconButton(
           tooltip: 'Notificaciones',
           icon: const Icon(Icons.notifications_none),
@@ -282,12 +288,12 @@ class _MobileShellState extends State<MobileShell> {
             Panel(
               child: Row(
                 children: [
-                  const CircleAvatar(
+                  CircleAvatar(
                     radius: 26,
-                    backgroundColor: blueHighlight,
+                    backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
                     child: Icon(
                       Icons.person_outline_rounded,
-                      color: teal,
+                      color: Theme.of(context).colorScheme.primary,
                       size: 28,
                     ),
                   ),
@@ -299,8 +305,8 @@ class _MobileShellState extends State<MobileShell> {
                         Text(
                           widget.session.profile?['nombre_visible'] ??
                               'Mi cuenta',
-                          style: const TextStyle(
-                            color: ink,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.onSurface,
                             fontSize: 21,
                             fontWeight: FontWeight.w800,
                           ),
@@ -311,7 +317,7 @@ class _MobileShellState extends State<MobileShell> {
                                   'con_vehiculo'
                               ? 'Con vehículo y colaborador'
                               : 'Colaborador',
-                          style: const TextStyle(color: muted),
+                          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                         ),
                       ],
                     ),

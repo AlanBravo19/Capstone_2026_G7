@@ -29,7 +29,6 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   bool open = false, ready = false, perspective = true;
   LatLng? point;
   Future<void> updates = Future.value();
-  static const style = 'assets/mapa_azul.json';
   static const gpsChannel = MethodChannel('cl.rutaalerta/trayecto');
   bool gps = false, foreground = true, requestingGps = false, follow = true;
   m.UserLocation? currentLocation;
@@ -338,18 +337,18 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                   ),
                 ),
                 gap(20),
-                const Text(
+                Text(
                   'Explora calles y edificios con perspectiva.',
                   style: TextStyle(
                     fontSize: 25,
                     fontWeight: FontWeight.w800,
-                    color: ink,
+                    color: Theme.of(context).colorScheme.onSurface,
                   ),
                 ),
                 gap(12),
-                const Text(
+                Text(
                   'Gira, inclina y acerca el mapa. Toca el lugar del incidente para usarlo en tu reporte.',
-                  style: TextStyle(color: muted),
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                 ),
                 gap(20),
                 FilledButton.icon(
@@ -373,7 +372,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
             fit: StackFit.expand,
             children: [
               m.MapLibreMap(
-                styleString: style,
+                styleString: mapStyle(context),
                 initialCameraPosition:
                     lastCamera ??
                     const m.CameraPosition(
@@ -402,7 +401,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                 top: 8,
                 right: 8,
                 child: Material(
-                  color: const Color(0xf5ffffff),
+                  color: Theme.of(context).colorScheme.surface,
                   elevation: 2,
                   borderRadius: BorderRadius.circular(18),
                   child: Wrap(
@@ -413,7 +412,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                         onPressed: requestingGps ? null : locate,
                         icon: Icon(
                           gps ? Icons.gps_fixed : Icons.my_location,
-                          color: teal,
+                          color: Theme.of(context).colorScheme.primary,
                         ),
                       ),
                       IconButton(
@@ -421,8 +420,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                         onPressed: controller == null ? null : changeView,
                         icon: Text(
                           perspective ? '2D' : '3D',
-                          style: const TextStyle(
-                            color: ink,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.onSurface,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -523,7 +522,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Row(
               children: [
-                const Icon(Icons.place_outlined, color: teal),
+                Icon(Icons.place_outlined, color: Theme.of(context).colorScheme.primary),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(

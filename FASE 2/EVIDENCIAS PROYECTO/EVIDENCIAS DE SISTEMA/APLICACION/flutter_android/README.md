@@ -1,4 +1,12 @@
-# RutaAlerta · Beta 0.25.1
+# RutaAlerta para Android
+
+## Android 0.39.1
+
+- **Puntos de ayuda.** El escudo azul abre la ficha del cuartel de Carabineros más cercano. La distancia se estima en línea recta desde el GPS y el catálogo se lee desde un archivo GeoJSON incluido en la app. [Fuente oficial de los cuarteles](https://geoportal.cl/geoportal/catalog/35003/cuarteles-de-carabineros)
+- **Cómo llegar.** En las fichas con dirección contrastada, puedes abrir el destino en RutaAlerta, Google Maps o Waze. En plena navegación, confirma el cambio de destino antes de cambiar el recorrido.
+- **Mapa y navegación.** Se suavizó la orientación de la flecha, se recuperó el radio rojo del sector aproximado del robo y se incorporó un panel flotante para consultar la actividad zonal. La aplicación incluye selección de apariencia clara u oscura.
+
+[Descargar el APK de RutaAlerta 0.39.1](https://github.com/AlanBravo19/Capstone_2026_G7/releases/tag/v0.39.1)
 
 ## Android 0.30.0 · Destinos desde el mapa
 

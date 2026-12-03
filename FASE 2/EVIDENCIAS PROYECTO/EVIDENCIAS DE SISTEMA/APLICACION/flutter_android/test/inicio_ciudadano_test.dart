@@ -54,11 +54,19 @@ void main() {
       }),
     );
     final session = Session(api)
-      ..profile = {'nombre_visible': 'Pasajera', 'organizaciones': []};
+      ..profile = {'nombre_visible': ' Jorge  Ceballos ', 'organizaciones': []};
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 740);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
     await tester.pumpWidget(MaterialApp(home: MobileShell(session: session)));
     await tester.pumpAndSettle();
     expect(paths, isNot(contains('/colaboracion')));
     expect(paths, isNot(contains('/organizaciones')));
+    final greeting = tester.getRect(find.text('Hola, Jorge'));
+    final collaborate = tester.getRect(find.text('Vi un vehículo'));
+    expect((greeting.center.dy - collaborate.center.dy).abs(), lessThan(4));
+    expect(find.textContaining('Hola, Jorge Ceballos'), findsNothing);
     await tester.tap(find.text('Vi un vehículo'));
     await tester.pumpAndSettle();
     expect(find.text('Buscar comuna o sector'), findsOneWidget);

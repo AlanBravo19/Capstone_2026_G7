@@ -111,51 +111,9 @@ class _DriveNoticeOverlayState extends State<DriveNoticeOverlay> {
                   point.dy <= bounds.maxHeight + 40)
                 Positioned(
                   key: ValueKey<String>(row['id_aviso'].toString()),
-                  left: point.dx - 21,
-                  top: point.dy - 45,
-                  child: Semantics(
-                    button: true,
-                    label:
-                        '${roadLabels[row['tipo_vial']]} · ${roadSource(row)}',
-                    child: GestureDetector(
-                      onTap: () => widget.onTap(row),
-                      behavior: HitTestBehavior.opaque,
-                      child: SizedBox(
-                        width: 42,
-                        height: 45,
-                        child: Column(
-                          children: [
-                            Container(
-                              width: 36,
-                              height: 36,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: roadColor(row['aportes'] ?? 1),
-                                border: Border.all(
-                                  color: Colors.white,
-                                  width: 2,
-                                ),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Colors.black54,
-                                    blurRadius: 4,
-                                    offset: Offset(0, 2),
-                                  ),
-                                ],
-                              ),
-                              child: Icon(
-                                roadIcon(row['tipo_vial']),
-                                size: 22,
-                                color: const Color(0xff222635),
-                              ),
-                            ),
-                            Container(width: 3, height: 9, color: Colors.white),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
+                  left: point.dx - RoadPin.width / 2,
+                  top: point.dy - RoadPin.height,
+                  child: RoadPin(row, onTap: () => widget.onTap(row)),
                 ),
         ],
       );

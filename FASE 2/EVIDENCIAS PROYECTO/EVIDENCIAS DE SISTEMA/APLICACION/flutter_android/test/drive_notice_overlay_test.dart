@@ -46,17 +46,17 @@ void main() {
       final pin = find.byKey(const ValueKey('abc'));
       expect(location.single, const LatLng(-36.6, -72.0));
       expect(
-        t.getBottomLeft(pin) + const Offset(21, 0),
+        t.getBottomLeft(pin) + const Offset(RoadPin.width / 2, 0),
         const Offset(130, 110),
       );
-      expect(find.byIcon(Icons.car_crash), findsOneWidget);
+      expect(t.widget<RoadArtwork>(find.byType(RoadArtwork)).kind, 'encerrona');
       await t.tap(pin);
       expect(selected, row);
       pixel = const Point(160.0, 80.0);
       camera.value++;
       await t.pump(const Duration(milliseconds: 40));
       await t.pump();
-      expect(t.getBottomLeft(pin) + const Offset(21, 0), const Offset(160, 80));
+      expect(t.getBottomLeft(pin) + const Offset(RoadPin.width / 2, 0), const Offset(160, 80));
       pixel = const Point(-200.0, 20.0);
       camera.value++;
       await t.pump(const Duration(milliseconds: 40));

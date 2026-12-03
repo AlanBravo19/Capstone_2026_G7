@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import 'api.dart';
 import 'ui.dart';
@@ -18,6 +19,16 @@ class PublicVehicleDetails extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      Row(children:[
+        SvgPicture.asset('assets/navegacion/vehiculo_buscado.svg',width:34,height:39),
+        const SizedBox(width:10),
+        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text('${data['patente'] ?? ''}',style:Theme.of(context).textTheme.titleLarge?.copyWith(
+            fontWeight:FontWeight.w800,letterSpacing:1)),
+          Text([data['marca'],data['modelo']].whereType<String>().join(' ')),
+        ])),
+      ]),
+      gap(10),
       if (data['modo_alerta'] != null) ...[
         StateChip(switch (data['modo_alerta']) {
           'provisional' => 'Alerta ciudadana provisional',
@@ -53,14 +64,13 @@ class PublicVehicleDetails extends StatelessWidget {
         anio: data['anio'] as int?,
       ),
       gap(12),
-      Text(
-        '${data['patente'] ?? ''} · ${data['marca'] ?? ''} ${data['modelo'] ?? ''}',
-        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-      ),
-      gap(8),
-      Text('${data['color'] ?? ''} · ${data['zona_publicable'] ?? ''}'),
-      gap(8),
-      Text('${data['texto_aprobado'] ?? ''}'),
+      if (data['zona_publicable'] case final String sector)
+        Row(children:[const Icon(Icons.place_outlined,size:18),const SizedBox(width:6),
+          Expanded(child:Text(sector,style:Theme.of(context).textTheme.titleSmall))]),
+      if (data['color'] case final String color) Text('Color · $color'),
+      if ((data['texto_aprobado'] ?? '').toString().trim().isNotEmpty) ...[
+        gap(8),Text(data['texto_aprobado'].toString()),
+      ],
     ],
   );
 }

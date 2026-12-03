@@ -93,41 +93,43 @@ class _LoginScreenState extends State<LoginScreen> {
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: teal,
+                        color: Theme.of(context).colorScheme.primary,
                         borderRadius: BorderRadius.circular(16),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.radar_rounded,
-                        color: paper,
+                        color: Theme.of(context).colorScheme.onPrimary,
                         size: 30,
                       ),
                     ),
                     const SizedBox(width: 12),
-                    const Text(
+                    Text(
                       'RutaAlerta',
                       style: TextStyle(
                         fontSize: 27,
                         fontWeight: FontWeight.w900,
-                        color: ink,
+                        color: Theme.of(context).colorScheme.onSurface,
                       ),
                     ),
+                    const Spacer(),
+                    const ThemeSwitch(),
                   ],
                 ),
                 gap(32),
-                const Text(
+                Text(
                   'Bienvenido a RutaAlerta',
                   style: TextStyle(
                     fontSize: 34,
                     height: 1.12,
-                    color: ink,
+                    color: Theme.of(context).colorScheme.onSurface,
                     fontWeight: FontWeight.w800,
                     letterSpacing: -1.2,
                   ),
                 ),
                 gap(12),
-                const Text(
+                Text(
                   'Consulta avisos de tu zona o informa un avistamiento, con o sin vehículo.',
-                  style: TextStyle(color: muted, fontSize: 15),
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 15),
                 ),
                 gap(28),
                 Panel(

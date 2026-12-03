@@ -25,6 +25,17 @@ class MainActivity : FlutterActivity() {
         vault=BiometricVault(this)
         navigation=NavigationBridge(this)
         val deviceSession = DeviceSession(this)
+        val display = getSharedPreferences("rutaalerta_display", MODE_PRIVATE)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cl.rutaalerta/apariencia").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "light" -> result.success(display.getBoolean("light", false))
+                "save" -> {
+                    display.edit().putBoolean("light", call.arguments == true).apply()
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger,"cl.rutaalerta/sesion").setMethodCallHandler(deviceSession::handle)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger,"cl.rutaalerta/biometria").setMethodCallHandler { call,result -> vault.handle(call,result) }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger,"cl.rutaalerta/movilidad").setMethodCallHandler { call,result -> navigation.handle(call,result) }

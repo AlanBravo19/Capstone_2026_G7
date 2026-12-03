@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -8,6 +9,7 @@ import 'expanded.dart';
 import 'ui.dart';
 import 'location_picker.dart';
 import 'destination_search.dart';
+import 'help_points.dart';
 import 'movilidad.dart';
 import 'zonas_historicas.dart';
 
@@ -42,6 +44,10 @@ class _PanoramaZonalState extends State<PanoramaZonal> {
   bool escenarioDemo = false;
   String? error;
   bool cargando = false, gpsOcupado = false;
+  bool activityOpen = false;
+  bool helpVisible = false, helpLoading = false;
+  List<HelpPoint> helpCatalog = [];
+  List<HelpPointDistance> nearbyHelp = [];
   int peticion = 0;
   @override
   void initState() {
@@ -133,11 +139,59 @@ class _PanoramaZonalState extends State<PanoramaZonal> {
     setState(() {
       sector = nombre;
       centro = posicion;
+      if (helpVisible) nearbyHelp = HelpPoints.near(helpCatalog, centro);
     });
     widget.session.centroZonal = centro;
     widget.session.nombreZona = sector;
     mapa.move(centro, 12);
     cargar();
+  }
+
+  Future<void> openHelp({HelpPointDistance? selected}) async {
+    if (helpLoading) return;
+    if (!helpVisible) {
+      setState(() => helpLoading = true);
+      try {
+        final catalog = await HelpPoints.load();
+        if (!mounted) return;
+        LatLng? location;
+        if (sector != 'Mi ubicación' && !gpsOcupado) {
+          try {
+            location = await widget.session.ubicacionInicial(renovar: true);
+          } catch (_) {
+            // The selected sector is still usable when GPS is unavailable.
+          }
+        }
+        if (!mounted) return;
+        if (location != null) cambiar('Mi ubicación', location);
+        setState(() {
+          helpCatalog = catalog;
+          helpVisible = true;
+          nearbyHelp = widget.session.centroZonal == null
+              ? []
+              : HelpPoints.near(catalog, centro);
+          activityOpen = false;
+        });
+        if (nearbyHelp.firstOrNull case final nearest?) {
+          mapa.move(nearest.point.position, 14);
+        }
+      } catch (_) {
+        if (mounted) feedback(context, 'No se pudo abrir el catálogo de cuarteles.');
+        return;
+      } finally {
+        if (mounted) setState(() => helpLoading = false);
+      }
+    } else if (activityOpen) {
+      setState(() => activityOpen = false);
+    }
+    if (!mounted) return;
+    final route = await showHelpPoints(
+      context, nearbyHelp,
+      fromGps: sector == 'Mi ubicación',
+      selected: selected ?? nearbyHelp.firstOrNull,
+    );
+    if (!mounted || route == null) return;
+    await openHelpRoute(context, widget.session, route);
   }
 
   Future<void> ubicar({bool inicial = false}) async {
@@ -176,7 +230,7 @@ class _PanoramaZonalState extends State<PanoramaZonal> {
             Text(
               historico ? 'Antecedente histórico' : 'Solicitud de colaboración',
               style: TextStyle(
-                color: historico ? Colors.deepOrange : teal,
+                color: historico ? Colors.deepOrange : Theme.of(context).colorScheme.primary,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -236,17 +290,7 @@ class _PanoramaZonalState extends State<PanoramaZonal> {
   @override
   Widget build(BuildContext context) {
     final circulos = <CircleMarker>[], marcas = <Marker>[];
-    if (sector == 'Mi ubicación') {
-      marcas.add(
-        marca(
-          centro,
-          Icons.my_location,
-          const Color(0xff1468bf),
-          'Última ubicación consultada del teléfono',
-          null,
-        ),
-      );
-    }
+    final colors = Theme.of(context).colorScheme;
     for (final z in zonas.whereType<Map>().toList().reversed) {
       final p = punto(z, 'latitud', 'longitud');
       if (p == null) continue;
@@ -277,40 +321,59 @@ class _PanoramaZonalState extends State<PanoramaZonal> {
     for (final s in solicitudes) {
       final p = punto(s, 'latitud_sector', 'longitud_sector');
       if (p != null) {
-        for (var capa = 0; capa < 7; capa++) {
-          circulos.add(
-            CircleMarker(
-              point: p,
-              radius: 800 * (1 - capa * .11),
-              useRadiusInMeter: true,
-              color: zonaActiva.withValues(alpha: .13 + capa * .022),
-            ),
-          );
+        final radius = (s['radio_m'] as num?)?.toDouble() ?? 800;
+        for (final (scale, opacity) in [(1.0,.085),(.76,.045),(.49,.035)]) {
+          circulos.add(CircleMarker(point:p,radius:radius*scale,useRadiusInMeter:true,
+            color:zonaActiva.withValues(alpha:opacity),borderStrokeWidth:scale == 1 ? 1 : 0,
+            borderColor:zonaActiva.withValues(alpha:.35)));
         }
-        marcas.add(
-          marca(
-            p,
-            Icons.directions_car,
-            navy,
-            'Solicitud en ${s['zona_publicable']}',
-            () => detalle(s, false),
-          ),
-        );
+        marcas.add(Marker(point:p,width:50,height:56,alignment:Alignment.topCenter,
+          child:Semantics(button:true,label:'Vehículo en búsqueda · ${s['zona_publicable']}',
+            child:GestureDetector(onTap:()=>detalle(s,false),behavior:HitTestBehavior.opaque,
+              child:SvgPicture.asset(vehicleAsset)))));
       }
     }
     for(final a in notices){
-      marcas.add(marca(LatLng(a['lat'],a['lon']),roadIcon(a['tipo_vial']),
-        roadColor(a['aportes']??1),roadLabels[a['tipo_vial']]!,()=>showRoadNotices(context,[a]),iconColor:Colors.black87));
+      marcas.add(Marker(point: LatLng(a['lat'],a['lon']),alignment: Alignment.topCenter,
+        width: RoadPin.width,height: RoadPin.height,
+        child: RoadPin(a,onTap: ()=>showRoadNotices(context,[a]))));
+    }
+    if (helpVisible) {
+      for (final item in nearbyHelp.reversed) {
+        final nearest = item == nearbyHelp.first;
+        marcas.add(Marker(
+          point: item.point.position,
+          width: nearest ? 48 : 36,
+          height: nearest ? 55 : 42,
+          alignment: Alignment.topCenter,
+          child: Semantics(
+            button: true,
+            label: nearest
+                ? 'Punto de ayuda más cercano · ${item.point.name}'
+                : 'Punto de ayuda · ${item.point.name}',
+            child: GestureDetector(
+              onTap: () => openHelp(selected: item),
+              behavior: HitTestBehavior.opaque,
+              child: SvgPicture.asset(helpPointAsset, excludeFromSemantics: true),
+            ),
+          ),
+        ));
+      }
+    }
+    if (sector == 'Mi ubicación') {
+      marcas.add(Marker(point:centro,width:42,height:42,
+        child:IgnorePointer(child:SvgPicture.asset('assets/navegacion/ubicacion.svg',
+          semanticsLabel:'Última ubicación consultada del teléfono'))));
     }
     return Material(
-      color: cardSurface,
+      color: Theme.of(context).colorScheme.surface,
       borderRadius: BorderRadius.circular(22),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SizedBox(
-            height: widget.compacto
+            height: widget.compacto && !activityOpen
                 ? 230
                 : math.min(760, MediaQuery.sizeOf(context).height * .74),
             child: Stack(
@@ -323,7 +386,7 @@ class _PanoramaZonalState extends State<PanoramaZonal> {
                   circles: circulos,
                   markers: marcas,
                 ),
-                if (widget.compacto && widget.ampliar != null)
+                if (widget.compacto && widget.ampliar != null && !helpVisible)
                   Positioned.fill(
                     child: Semantics(
                       button: true,
@@ -395,32 +458,47 @@ class _PanoramaZonalState extends State<PanoramaZonal> {
                 Positioned(
                   right: 8,
                   top: widget.compacto ? 8 : 68,
-                  child: IconButton.filledTonal(
-                    onPressed: gpsOcupado ? null : () => ubicar(),
-                    icon: const Icon(Icons.my_location),
-                    tooltip: 'Centrar en mi GPS',
+                  child: Column(
+                    children: [
+                      IconButton.filledTonal(
+                        onPressed: gpsOcupado ? null : () => ubicar(),
+                        icon: const Icon(Icons.my_location),
+                        tooltip: 'Centrar en mi GPS',
+                      ),
+                      IconButton.filledTonal(
+                        onPressed: helpLoading ? null : () {
+                          if (helpVisible) {
+                            setState(() => helpVisible = false);
+                          } else {
+                            openHelp();
+                          }
+                        },
+                        tooltip: helpVisible
+                            ? 'Ocultar puntos de ayuda' : 'Carabineros cerca de mí',
+                        icon: helpLoading
+                            ? const SizedBox.square(
+                                dimension: 20,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : SvgPicture.asset(helpPointAsset, width: 25, height: 27),
+                      ),
+                    ],
                   ),
                 ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
+                Positioned(bottom:28,left:12,right:12,child:GlassPanel(child:Column(
+                  mainAxisSize:MainAxisSize.min,children:[
+                    ListTile(dense:true,leading:Icon(Icons.radar_rounded,color:colors.primary),
+                      title:const Text('Actividad en tu zona',style:TextStyle(fontWeight:FontWeight.w700)),
+                      trailing: Icon(activityOpen ? Icons.expand_more : Icons.expand_less),
+                      onTap:()=>setState(()=>activityOpen=!activityOpen)),
+                    if(activityOpen) ConstrainedBox(
+                      constraints:BoxConstraints(maxHeight:math.min(310,MediaQuery.sizeOf(context).height*.36)),
+                      child:SingleChildScrollView(padding:const EdgeInsets.fromLTRB(14,0,14,10),child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    const Expanded(
-                      child: Text(
-                        'Actividad en tu zona',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: ink,
-                        ),
-                      ),
-                    ),
+                    Expanded(child:Text(sector,style:Theme.of(context).textTheme.titleSmall)),
                     if (widget.ampliar != null)
                       IconButton(
                         onPressed: widget.ampliar,
@@ -438,17 +516,34 @@ class _PanoramaZonalState extends State<PanoramaZonal> {
                     ),
                   ],
                 ),
-                Text(
-                  cargando
-                      ? 'Consultando el sector…'
-                      : error ??
-                            '${solicitudes.length} solicitudes · ${zonas.length} zonas históricas en 30 km',
+                if (cargando || error != null)
+                  Text(cargando ? 'Consultando el sector…' : error!)
+                else ...[
+                  const SizedBox(height: 8),
+                  Wrap(spacing:8,runSpacing:8,children:[
+                    _ActivityCount(icon:Icons.directions_car_outlined,count:solicitudes.length,
+                      label:solicitudes.length == 1 ? 'vehículo' : 'vehículos'),
+                    _ActivityCount(icon:Icons.layers_outlined,count:zonas.length,
+                      label:zonas.length == 1 ? 'zona histórica' : 'zonas históricas'),
+                    if (notices.isNotEmpty)
+                      _ActivityCount(icon:Icons.warning_amber_rounded,count:notices.length,
+                        label:notices.length == 1 ? 'aviso vial' : 'avisos viales'),
+                  ]),
+                  const SizedBox(height: 8),
+                  Text('Radio de consulta · 30 km',style: Theme.of(context).textTheme.labelMedium),
+                ],
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: SvgPicture.asset(helpPointAsset, width: 30, height: 35),
+                  title: const Text('Carabineros cerca de mí'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: helpLoading ? null : () => openHelp(),
                 ),
                 if (!cargando &&
                     error == null &&
                     widget.session.centroZonal != null &&
                     solicitudes.isEmpty &&
-                    zonas.isEmpty)
+                    zonas.isEmpty && notices.isEmpty)
                   const Text(
                     'Sin alertas vigentes ni antecedentes revisados en este radio.',
                   ),
@@ -460,9 +555,9 @@ class _PanoramaZonalState extends State<PanoramaZonal> {
                 if (zonas.isNotEmpty || solicitudes.isNotEmpty)
                   const LeyendaZonas(),
                 if (!widget.compacto)
-                  const Text(
-                    'El auto marca el sector aproximado de una alerta vigente. Las manchas históricas reúnen antecedentes revisados del último año.',
-                    style: TextStyle(color: muted),
+                  Text(
+                    'Toca un vehículo para ver su solicitud. El marcador indica el sector aproximado. Las zonas de color reúnen antecedentes revisados del último año.',
+                    style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                   ),
                 if (!widget.compacto && (zonas.isNotEmpty || solicitudes.isNotEmpty))
                   TextButton.icon(
@@ -478,7 +573,7 @@ class _PanoramaZonalState extends State<PanoramaZonal> {
                       mapa.fitCamera(CameraFit.bounds(bounds: LatLngBounds.fromPoints(puntos), padding: const EdgeInsets.all(48), maxZoom: 13));
                     },
                   ),
-                if (!widget.compacto) ...[
+                ...[
                   OutlinedButton.icon(
                     onPressed: () =>
                         cambiar('Zona seleccionada', mapa.camera.center),
@@ -503,10 +598,31 @@ class _PanoramaZonalState extends State<PanoramaZonal> {
                     ),
                 ],
               ],
+                    ))),
+                  ]))),
+              ],
             ),
           ),
         ],
       ),
     );
+  }
+}
+
+class _ActivityCount extends StatelessWidget {
+  final IconData icon;
+  final int count;
+  final String label;
+  const _ActivityCount({required this.icon,required this.count,required this.label});
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(decoration:BoxDecoration(color:colors.surfaceContainerHigh,
+      borderRadius:BorderRadius.circular(12)),
+      child:Padding(padding:const EdgeInsets.symmetric(vertical:7,horizontal:10),
+        child:Row(mainAxisSize:MainAxisSize.min,children:[
+          Icon(icon,size:17,color:colors.primary),const SizedBox(width:6),
+          Flexible(child:Text('$count $label',style:Theme.of(context).textTheme.labelLarge)),
+        ])));
   }
 }

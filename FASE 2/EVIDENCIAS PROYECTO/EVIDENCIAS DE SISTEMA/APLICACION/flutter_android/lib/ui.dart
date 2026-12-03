@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
@@ -12,7 +13,76 @@ const raisedSurface = Color(0xff222c3b);
 const outline = Color(0xff343f51);
 const blueHighlight = Color(0xff253850);
 
-ThemeData appTheme() => ThemeData(
+class GlassPanel extends StatelessWidget {
+  final Widget child;
+  const GlassPanel({super.key, required this.child});
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final radius = BorderRadius.circular(22);
+    return DecoratedBox(
+      decoration: BoxDecoration(borderRadius:radius,boxShadow:const [
+        BoxShadow(color:Color(0x300b1730),blurRadius:12,offset:Offset(0,3))]),
+      child:ClipRRect(borderRadius:radius,child:BackdropFilter(
+        filter:ImageFilter.blur(sigmaX:13,sigmaY:13),
+        child:Material(color:theme.colorScheme.surface.withValues(alpha:.88),
+          shape:RoundedRectangleBorder(borderRadius:radius,
+            side:BorderSide(color:theme.colorScheme.onSurface.withValues(alpha:.16))),
+          child:child))));
+  }
+}
+
+const appearanceChannel = MethodChannel('cl.rutaalerta/apariencia');
+final appearance = ValueNotifier(ThemeMode.dark);
+
+Future<void> restoreAppearance() async {
+  try {
+    final light = await appearanceChannel.invokeMethod<bool>('light');
+    appearance.value = light == true ? ThemeMode.light : ThemeMode.dark;
+  } on MissingPluginException {
+    // The standalone Flutter preview uses the default theme.
+  } on PlatformException {
+    // Keep the default when Android preferences are unavailable.
+  }
+}
+
+class ThemeSwitch extends StatelessWidget {
+  const ThemeSwitch({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return IconButton(tooltip: dark ? 'Activar modo claro' : 'Activar modo oscuro',
+      icon: Icon(dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
+      onPressed: () async {
+        appearance.value = dark ? ThemeMode.light : ThemeMode.dark;
+        try {
+          await appearanceChannel.invokeMethod<void>('save', dark);
+        } on PlatformException {
+          if (context.mounted) feedback(context, 'El tema se aplicó solo para esta sesión.');
+        } on MissingPluginException { /* Preview without Android storage. */ }
+      });
+  }
+}
+
+String mapStyle(BuildContext context) => Theme.of(context).brightness == Brightness.light
+    ? 'assets/mapa_claro.json' : 'assets/mapa_azul.json';
+
+ThemeData appTheme([Brightness brightness = Brightness.dark]) {
+  if (brightness == Brightness.light) {
+    final scheme = ColorScheme.fromSeed(seedColor: const Color(0xff146baa),
+        primary: const Color(0xff145e96),surface: Colors.white);
+    return ThemeData(useMaterial3:true, fontFamily:'Manrope', colorScheme:scheme,
+      scaffoldBackgroundColor:const Color(0xfff1f5f9),
+      appBarTheme: const AppBarTheme(backgroundColor:Color(0xfff1f5f9),centerTitle:false,
+          systemOverlayStyle:SystemUiOverlayStyle.dark),
+      navigationBarTheme: NavigationBarThemeData(height:63,backgroundColor:Colors.transparent,
+          indicatorColor:scheme.secondaryContainer),
+      inputDecorationTheme:InputDecorationTheme(filled:true,fillColor:const Color(0xffedf3f8),
+          border:OutlineInputBorder(borderRadius:BorderRadius.circular(14))),
+      filledButtonTheme:FilledButtonThemeData(style:FilledButton.styleFrom(minimumSize:const Size(0,50),
+          shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14)))));
+  }
+  return ThemeData(
   useMaterial3: true,
   fontFamily: 'Manrope',
   brightness: Brightness.dark,
@@ -69,6 +139,7 @@ ThemeData appTheme() => ThemeData(
     ),
   ),
 );
+}
 
 class Panel extends StatelessWidget {
   final Widget child;
@@ -83,9 +154,9 @@ class Panel extends StatelessWidget {
     padding: padding,
     margin: const EdgeInsets.only(bottom: 16),
     decoration: BoxDecoration(
-      color: cardSurface,
+      color: Theme.of(context).colorScheme.surface,
       borderRadius: BorderRadius.circular(18),
-      border: Border.all(color: outline),
+      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
     ),
     child: Material(type: MaterialType.transparency, child: child),
   );
@@ -97,9 +168,9 @@ class GlassDock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: const BoxDecoration(
-      color: paper,
-      border: Border(top: BorderSide(color: outline)),
+    decoration: BoxDecoration(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      border: Border(top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant)),
     ),
     child: SafeArea(
       top: false,
@@ -109,9 +180,9 @@ class GlassDock extends StatelessWidget {
           borderRadius: BorderRadius.circular(26),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: const Color(0xf018202c),
+              color: Theme.of(context).colorScheme.surfaceContainer,
               borderRadius: BorderRadius.circular(26),
-              border: Border.all(color: outline),
+              border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
             ),
             child: child,
           ),
@@ -134,8 +205,8 @@ class ActionGroup extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(4, 2, 4, 9),
         child: Text(
           title,
-          style: const TextStyle(
-            color: ink,
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onSurface,
             fontSize: 18,
             fontWeight: FontWeight.w700,
             letterSpacing: -.35,
@@ -148,11 +219,11 @@ class ActionGroup extends StatelessWidget {
           children: [
             for (var index = 0; index < children.length; index++) ...[
               if (index > 0)
-                const Divider(
+                Divider(
                   height: 1,
                   indent: 66,
                   endIndent: 12,
-                  color: outline,
+                  color: Theme.of(context).colorScheme.outlineVariant,
                 ),
               children[index],
             ],
@@ -184,23 +255,23 @@ class ActionRow extends StatelessWidget {
       height: 39,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: blueHighlight,
+        color: Theme.of(context).colorScheme.secondaryContainer,
         borderRadius: BorderRadius.circular(13),
       ),
-      child: Icon(icon, color: teal, size: 22),
+      child: Icon(icon, color: Theme.of(context).colorScheme.primary, size: 22),
     ),
     title: Text(
       title,
-      style: const TextStyle(
-        color: ink,
+      style: TextStyle(
+        color: Theme.of(context).colorScheme.onSurface,
         fontWeight: FontWeight.w600,
         fontSize: 16,
       ),
     ),
     subtitle: detail == null
         ? null
-        : Text(detail!, style: const TextStyle(color: muted, fontSize: 13)),
-    trailing: const Icon(Icons.chevron_right_rounded, size: 20, color: muted),
+        : Text(detail!, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13)),
+    trailing: Icon(Icons.chevron_right_rounded, size: 20, color: Theme.of(context).colorScheme.onSurfaceVariant),
     onTap: onTap,
   );
 }
@@ -217,8 +288,8 @@ class SectionTitle extends StatelessWidget {
         if (eyebrow.isNotEmpty)
           Text(
             eyebrow.toUpperCase(),
-            style: const TextStyle(
-              color: teal,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.primary,
               fontSize: 11,
               fontWeight: FontWeight.w800,
               letterSpacing: 1.6,
@@ -227,10 +298,10 @@ class SectionTitle extends StatelessWidget {
         const SizedBox(height: 6),
         Text(
           title,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 24,
             fontWeight: FontWeight.w800,
-            color: ink,
+            color: Theme.of(context).colorScheme.onSurface,
             letterSpacing: -.7,
           ),
         ),
@@ -247,7 +318,7 @@ class Note extends StatelessWidget {
     padding: const EdgeInsets.symmetric(vertical: 10),
     child: Text(
       text,
-      style: const TextStyle(fontSize: 12, color: muted, height: 1.5),
+      style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant, height: 1.5),
     ),
   );
 }
@@ -262,15 +333,15 @@ class FormSection extends StatelessWidget {
     padding: const EdgeInsets.only(top: 8, bottom: 16),
     child: Row(
       children: [
-        Icon(icon, color: teal, size: 22),
+        Icon(icon, color: Theme.of(context).colorScheme.primary, size: 22),
         const SizedBox(width: 10),
         Expanded(
           child: Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w700,
-              color: ink,
+              color: Theme.of(context).colorScheme.onSurface,
             ),
           ),
         ),
@@ -304,13 +375,13 @@ class StateChip extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
     decoration: BoxDecoration(
-      color: blueHighlight,
+      color: Theme.of(context).colorScheme.secondaryContainer,
       borderRadius: BorderRadius.circular(20),
     ),
     child: Text(
       text.replaceAll('_', ' '),
-      style: const TextStyle(
-        color: teal,
+      style: TextStyle(
+        color: Theme.of(context).colorScheme.primary,
         fontSize: 11,
         fontWeight: FontWeight.w600,
       ),

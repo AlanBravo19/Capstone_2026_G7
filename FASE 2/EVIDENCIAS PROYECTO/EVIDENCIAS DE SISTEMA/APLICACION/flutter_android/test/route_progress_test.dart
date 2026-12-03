@@ -43,4 +43,12 @@ void main() {
       throwsFormatException,
     );
   });
+  test('la línea comienza en el GPS proyectado y desaparece al llegar', () {
+    final rest = track.remainingCoordinates(track.metres[1] + 10);
+    final first = track.pointAt(track.metres[1] + 10);
+    expect(rest, [[first.longitude, first.latitude], [-73.049, -36.821]]);
+    expect(track.remainingCoordinates(track.metres[1]).length, 2);
+    expect(track.remainingCoordinates(track.metres.last), isEmpty);
+    expect(track.remainingCoordinates(0).length, 3);
+  });
 }

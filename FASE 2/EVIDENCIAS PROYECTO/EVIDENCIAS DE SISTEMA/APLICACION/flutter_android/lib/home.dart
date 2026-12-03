@@ -24,9 +24,9 @@ class HomeScreen extends StatelessWidget {
     return RefreshIndicator(
       onRefresh: session.refresh,
       child: ListView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(20, 2, 20, 20),
         children: [
-          WelcomeBanner(
+          _HomeGreeting(
             name: name.toString(),
             onCollaborate: () => navigate(4),
           ),
@@ -45,7 +45,7 @@ class HomeScreen extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.verified_user_outlined, color: teal),
+                      Icon(Icons.verified_user_outlined, color: Theme.of(context).colorScheme.primary),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
@@ -68,7 +68,7 @@ class HomeScreen extends StatelessWidget {
                         : session.identity['correo_verificado'] == true
                         ? 'Tu correo ya está confirmado. Activa el segundo factor para poder participar.'
                         : session.avisoAlta ?? 'Confirma tu correo para poder participar. Luego vincularás tu autenticador.',
-                    style: const TextStyle(color: muted),
+                    style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                   ),
                   gap(12),
                   OutlinedButton(
@@ -170,10 +170,10 @@ class HomeScreen extends StatelessWidget {
             eyebrow: 'Seguimiento privado',
           ),
           if (session.cases.isEmpty)
-            const Panel(
+            Panel(
               child: Text(
                 'Todavía no tienes reportes. Cuando registres uno, su estado aparecerá aquí.',
-                style: TextStyle(color: muted),
+                style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
               ),
             ),
           for (final c in session.cases.take(6))
@@ -193,7 +193,7 @@ class HomeScreen extends StatelessWidget {
                     ],
                   ),
                   gap(8),
-                  Text('${c['zona']}', style: const TextStyle(color: muted)),
+                  Text('${c['zona']}', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
                   OutlinedButton.icon(
                     onPressed: () => openScreen(
                       context,
@@ -214,117 +214,42 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
-class WelcomeBanner extends StatelessWidget {
+class _HomeGreeting extends StatelessWidget {
   final String name;
   final VoidCallback onCollaborate;
-  const WelcomeBanner({
-    super.key,
-    required this.name,
-    required this.onCollaborate,
-  });
+  const _HomeGreeting({required this.name, required this.onCollaborate});
+
   @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(bottom: 20),
-    clipBehavior: Clip.antiAlias,
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(22),
-      border: Border.all(color: outline),
-      gradient: const LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [Color(0xff1b2537), Color(0xff1c304a)],
-      ),
-    ),
-    child: Stack(
-      children: [
-        const Positioned(
-          right: -16,
-          top: 0,
-          bottom: 0,
-          width: 124,
-          child: ExcludeSemantics(child: CustomPaint(painter: _RoutePattern())),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 20, 18, 18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                name.isEmpty ? 'Te damos la bienvenida' : 'Hola, $name',
-                style: const TextStyle(
-                  color: ink,
-                  fontSize: 28,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -.8,
-                  height: 1.14,
-                ),
+  Widget build(BuildContext context) {
+    final firstName = name.trim().split(RegExp(r'\s+')).first;
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Expanded(
+            child: Text(
+              firstName.isEmpty ? 'Hola' : 'Hola, $firstName',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
               ),
-              const SizedBox(height: 7),
-              const Text(
-                'Consulta alertas de tu zona o comparte un avistamiento.',
-                style: TextStyle(color: muted, fontSize: 14, height: 1.4),
-              ),
-              const SizedBox(height: 18),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: teal,
-                  foregroundColor: paper,
-                  textStyle: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 15,
-                  ),
-                ),
-                icon: const Icon(Icons.visibility_outlined, size: 19),
-                label: const Text('Vi un vehículo'),
-                onPressed: onCollaborate,
-              ),
-            ],
+            ),
           ),
-        ),
-      ],
-    ),
-  );
-}
-
-class _RoutePattern extends CustomPainter {
-  const _RoutePattern();
-  @override
-  void paint(Canvas canvas, Size size) {
-    final lines = Paint()
-      ..color = const Color(0x294bdcff)
-      ..strokeWidth = 1.3;
-    for (double x = -size.height; x < size.width; x += 23) {
-      canvas.drawLine(
-        Offset(x, 0),
-        Offset(x + size.height, size.height),
-        lines,
-      );
-      canvas.drawLine(
-        Offset(x, size.height),
-        Offset(x + size.height, 0),
-        lines,
-      );
-    }
-    final dot = Offset(size.width * .48, size.height * .52);
-    final route = Path()
-      ..moveTo(size.width, size.height * .2)
-      ..lineTo(size.width * .72, size.height * .2)
-      ..lineTo(dot.dx, dot.dy)
-      ..lineTo(size.width * .48, size.height);
-    canvas.drawPath(
-      route,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeJoin = StrokeJoin.round
-        ..strokeWidth = 3
-        ..color = const Color(0xaa8dd8ff),
+          const SizedBox(width: 8),
+          Flexible(
+            child: TextButton.icon(
+              onPressed: onCollaborate,
+              icon: const Icon(Icons.visibility_outlined, size: 17),
+              label: const Text('Vi un vehículo'),
+            ),
+          ),
+        ],
+      ),
     );
-    canvas.drawCircle(dot, 11, Paint()..color = const Color(0x5076cfff));
-    canvas.drawCircle(dot, 5, Paint()..color = const Color(0xffe1f7ff));
   }
-
-  @override
-  bool shouldRepaint(_RoutePattern oldDelegate) => false;
 }
 
 class ContactsDialog extends StatefulWidget {
